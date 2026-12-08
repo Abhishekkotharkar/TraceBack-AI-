@@ -1,0 +1,65 @@
+# Used only by scripts/test_backend.py. No host ports, bind mounts, persistent
+# volumes, shared network names, or existing deployment env files are used.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: traceback_test
+      POSTGRES_USER: traceback_test
+      POSTGRES_PASSWORD: ${TB_TEST_DB_PASSWORD:?Run scripts/test_backend.py}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "traceback_test", "-d", "traceback_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [private]
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [private]
+
+  tests:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    init: true
+    environment:
+      TRACEBACK_DATABASE_URL: postgresql+asyncpg://traceback_test:${TB_TEST_DB_PASSWORD:?Run scripts/test_backend.py}@db:5432/traceback_test
+      TRACEBACK_REDIS_URL: redis://redis:6379/0
+      TRACEBACK_ENVIRONMENT: development
+      TRACEBACK_LOG_LEVEL: WARNING
+      TRACEBACK_OTP_PEPPER: ${TB_TEST_OTP_PEPPER:?Run scripts/test_backend.py}
+      TRACEBACK_TOKEN_SIGNING_KEY: ${TB_TEST_TOKEN_SIGNING_KEY:?Run scripts/test_backend.py}
+      TRACEBACK_DEVICE_DATA_KEY: ${TB_TEST_DEVICE_DATA_KEY:?Run scripts/test_backend.py}
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    command:
+      - python
+      - -c
+      - |
+        import subprocess
+        import sys
+        migration = subprocess.run(["alembic", "-c", "alembic.ini", "upgrade", "head"])
+        if migration.returncode:
+            sys.exit(migration.returncode)
+        sys.exit(subprocess.call([
+            "python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+            "-W", "error::RuntimeWarning",
+            "-W", "error::pytest.PytestUnraisableExceptionWarning", "tests"
+        ]))
+    networks: [private]
+
+networks:
+  private:
+    internal: true

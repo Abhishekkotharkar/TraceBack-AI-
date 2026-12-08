@@ -1,0 +1,17 @@
+# Native background execution
+
+The Android manifest declares background-location permission for the separately consented cloud recovery flow; the app never grants it silently. When Home opens and foreground location permission is granted, the enabled local mode starts a visible location foreground service. It continues observations while the user switches apps or locks the screen, subject to Android and vendor scheduling. Android shows an ongoing notification with a Stop action. The Home map has no Start/Stop controls or auto-capture switch; the Settings preference or notification Stop pauses automatic local starts. Local observations never enter disk storage, the network or the offline queue.
+
+Cloud reporting is a separate user-started session. After explicit opt-in, the app stores only a non-sensitive enabled flag and starts the visible foreground service. Android may recreate a sticky foreground service after reclaiming its process; on a null restart intent the service restores the opted-in mode and rechecks location/notification permissions, account session, active installation, owner epoch and server consent before collecting anything. A failed recheck stops the session and clears the cloud opt-in. Explicit Stop, sign-out and consent withdrawal disable cloud restart. A force-stop prevents sticky restart until the user launches the app again, and the app does not start location reporting at boot. Neither session is guaranteed: OS/battery controls can interrupt it. WorkManager is reserved for deferred, constrained cloud queue synchronization; it can be delayed, stopped, or fail and does not guarantee delivery.
+
+Android documents `START_STICKY` as eligible for system recreation after process reclaim; this is distinct from a force-stop or reboot. See [Service.START_STICKY](https://developer.android.com/reference/android/app/Service#START_STICKY) and [Android 15 foreground-service restrictions](https://developer.android.com/about/versions/15/changes/foreground-service-types).
+
+Notifications, battery optimization, vendor scheduling, network state, force-stop, reboot and process death affect execution. On resumption, reconcile current owner/device authorization and consent before any future event upload or command processing. Do not replay expired commands.
+
+No FCM registration or server push delivery is implemented. A queued UI state is not evidence that a phone received or executed an action. iOS scheduling and relaunch are separate platform constraints. See [platform feasibility](../architecture/PLATFORM_FEASIBILITY.md) and [Android device tests](../testing/ANDROID_TESTS.md).
+
+## iOS Phase 06
+
+The iOS source deliberately declares no continuous location, Bluetooth-central/peripheral, audio or VoIP background mode. A one-shot foreground Core Location observation does not imply persistent reporting. APNs registration hooks can receive registration outcomes; a future supported remote-notification mode must be justified by an implemented bounded handler and matching server feature. Force-quit, suspension, denial and network loss remain normal unavailable states. No silent push can bypass owner consent or start hidden tracking.
+
+Do not infer that the application survives factory reset. A retained cloud record is historical registry data; re-enrollment needs fresh authorized proof. Device validation and exact build/signing steps are documented in [iOS tests](../testing/IOS_TESTS.md).

@@ -1,0 +1,146 @@
+package ai.traceback.android.ui
+
+import android.content.Context
+import android.os.Bundle
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import ai.traceback.android.features.LocationObservation
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.fillColor
+import org.maplibre.android.style.layers.PropertyFactory.fillOpacity
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlin.math.cos
+import kotlin.math.sin
+
+private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+
+@Composable
+fun LocationMap(observations: List<LocationObservation>, modifier: Modifier = Modifier, height: Dp? = 340.dp) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentMap = remember { mutableStateOf<MapLibreMap?>(null) }
+    val mapView = remember(context) { createMapView(context) { map -> currentMap.value = map } }
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.onPause()
+            mapView.onStop()
+            mapView.onDestroy()
+            currentMap.value = null
+        }
+    }
+
+    LaunchedEffect(currentMap.value, observations) {
+        currentMap.value?.let { map -> renderReports(map, observations) }
+    }
+
+    Box(modifier.fillMaxWidth().then(if (height != null) Modifier.height(height) else Modifier.fillMaxSize())) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+    }
+}
+
+private fun createMapView(context: Context, onReady: (MapLibreMap) -> Unit): MapView {
+    MapLibre.getInstance(context.applicationContext)
+    return MapView(context).apply {
+        onCreate(Bundle())
+        getMapAsync { map ->
+            map.setStyle(STYLE_URL) { onReady(map) }
+        }
+    }
+}
+
+private fun renderReports(map: MapLibreMap, reports: List<LocationObservation>) {
+    val style = map.style ?: return
+    val features = reports.map { report ->
+        val coords = circleCoordinates(report.longitude, report.latitude, report.accuracyM.coerceAtLeast(1.0))
+        JSONObject()
+            .put("type", "Feature")
+            .put("properties", JSONObject().put("local", report.localOnly).put("fresh", report.fresh))
+            .put("geometry", JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(coords)))
+    }
+    val pointFeatures = reports.map { report ->
+        JSONObject()
+            .put("type", "Feature")
+            .put("properties", JSONObject().put("local", report.localOnly).put("fresh", report.fresh))
+            .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(report.longitude).put(report.latitude)))
+    }
+    val areaData = featureCollection(features)
+    val pointData = featureCollection(pointFeatures)
+    val areaSource = style.getSourceAs<GeoJsonSource>("recovery-accuracy-source")
+    if (areaSource == null) {
+        style.addSource(GeoJsonSource("recovery-accuracy-source", areaData))
+        style.addLayer(FillLayer("recovery-accuracy-fill", "recovery-accuracy-source").withProperties(fillColor("#0F8B8D"), fillOpacity(0.18f)))
+        style.addLayer(LineLayer("recovery-accuracy-outline", "recovery-accuracy-source").withProperties(lineColor("#0F8B8D"), lineWidth(1.5f)))
+        style.addSource(GeoJsonSource("recovery-location-source", pointData))
+        style.addLayer(CircleLayer("recovery-location-points", "recovery-location-source").withProperties(circleColor("#1769AA"), circleRadius(7f), circleStrokeColor("#FFFFFF"), circleStrokeWidth(2f)))
+    } else {
+        areaSource.setGeoJson(areaData)
+        style.getSourceAs<GeoJsonSource>("recovery-location-source")?.setGeoJson(pointData)
+    }
+    reports.firstOrNull()?.let { latest ->
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder()
+            .target(LatLng(latest.latitude, latest.longitude)).zoom(15.0).build()), 350)
+    }
+}
+
+private fun featureCollection(features: List<JSONObject>) = JSONObject()
+    .put("type", "FeatureCollection")
+    .put("features", JSONArray().apply { features.forEach(::put) })
+    .toString()
+
+private fun circleCoordinates(longitude: Double, latitude: Double, radiusMeters: Double): JSONArray {
+    val earthRadius = 6_371_000.0
+    val angular = radiusMeters / earthRadius
+    val lat1 = Math.toRadians(latitude)
+    val lon1 = Math.toRadians(longitude)
+    val ring = JSONArray()
+    for (step in 0..64) {
+        val bearing = 2.0 * Math.PI * step / 64.0
+        val lat2 = kotlin.math.asin(sin(lat1) * kotlin.math.cos(angular) + cos(lat1) * sin(angular) * cos(bearing))
+        val lon2 = lon1 + kotlin.math.atan2(sin(bearing) * sin(angular) * cos(lat1), kotlin.math.cos(angular) - sin(lat1) * sin(lat2))
+        ring.put(JSONArray().put(Math.toDegrees(lon2)).put(Math.toDegrees(lat2)))
+    }
+    return ring
+}

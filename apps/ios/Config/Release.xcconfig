@@ -1,0 +1,3 @@
+API_BASE_URL = https:/$()/api.example.invalid
+PUSH_ENABLED = NO
+ALLOW_LOCAL_NETWORK = NO
