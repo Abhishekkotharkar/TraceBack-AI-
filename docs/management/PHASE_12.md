@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | P12-01 | Implement owner-controlled emergency rescue and trusted contacts | Accepted contact grant, expiring/revocable snapshot, lost-mode request and recovery case with authorization tests |
 | P12-02 | Implement protection health and recovery readiness | Owner-only health summary with explicit unknowns, sync time, MFA/recovery-code state and active-consent state |
-| P12-03 | Implement battery, travel and separation preferences | Validated owner/device/epoch preference API; safe-zone coordinates remain local; BLE background behavior stays gated |
+| P12-03 | Implement battery, travel and separation preferences | Validated owner/device/epoch preference API; RIE Phase 5 later adds server safe-zone geometry; BLE background behavior stays gated |
 | P12-04 | Add mobile protection and rescue UI | Android and iOS screens disclose permissions, battery constraints, uncertainty and unavailable backend capabilities |
 | P12-05 | Implement app lock and phase verification | Platform biometric/PIN gate source, backend authorization and test evidence plus documentation |
 
@@ -18,7 +18,7 @@
 
 Emergency Rescue is user-initiated assistance, not emergency dispatch. Only accepted trusted contacts selected by the owner can read a snapshot; it expires within one hour, can be revoked, and is invalidated by ownership-epoch change. Expired ciphertext is swept every five minutes by an idempotent API-process cleanup task; downtime delays physical deletion but not access denial. Precise location is included only when separately selected and current location consent is active; historical location is labeled with its observation time. Recovery-case creation and Lost Mode status are distinct from OS locking or device acknowledgement.
 
-Battery Guardian can preserve the latest location that was already permitted and stored. A final low-battery send is best-effort and may never happen. Travel Guard is an explicit user mode; safe-zone geometry is local-only. Separation Guard settings do not activate background BLE discovery until physical-device measurements and independent anti-stalking review satisfy the existing BLE gate. Android/iOS may suspend work, suppress notifications, revoke permissions or stop the app.
+Battery Guardian can preserve the latest location that was already permitted and stored. A final low-battery send is best-effort and may never happen. Travel Guard is an explicit user mode; server safe-zone behavior is tracked separately under RIE Phase 5 and is not a native platform geofence. Separation Guard settings do not activate background BLE discovery until physical-device measurements and independent anti-stalking review satisfy the existing BLE gate. Android/iOS may suspend work, suppress notifications, revoke permissions or stop the app.
 
 Protection health distinguishes server-known consent/MFA/recovery-code/sync state from client-reported OS permission and battery restrictions; client reports can be missing or stale. App PIN and biometrics gate in-app screens/actions only. They cannot prevent force shutdown, app removal, recovery-mode access, or factory reset.
 

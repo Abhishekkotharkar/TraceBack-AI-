@@ -1,9 +1,10 @@
 import re
 import base64
 import json
-from uuid import UUID
+from uuid import UUID, uuid4
 from datetime import datetime
-from pydantic import BaseModel, Field, field_validator
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 class OtpStart(BaseModel):
     phone: str
@@ -55,6 +56,9 @@ class ConsentInput(BaseModel):
     purpose: str=Field(pattern=r"^(location|ble|notifications)$")
     granted: bool
 class LocationReport(BaseModel):
+    # Optional for compatibility with already-installed clients. New clients
+    # include and sign this stable id so queued retries are idempotent.
+    event_id: UUID | None = None
     installation_id: UUID
     ownership_epoch: int = Field(ge=1)
     latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
@@ -65,9 +69,69 @@ class LocationReport(BaseModel):
     charging: bool | None = None
     network_type: str = Field(default="unknown", pattern=r"^(unknown|offline|wifi|cellular|ethernet)$")
     signature: str = Field(min_length=80, max_length=256)
+
+class LocationSocketTicketInput(BaseModel):
+    device_id: UUID
+class SafeZoneCreate(BaseModel):
+    name: str = Field(min_length=1,max_length=64)
+    latitude: float = Field(ge=-90,le=90,allow_inf_nan=False)
+    longitude: float = Field(ge=-180,le=180,allow_inf_nan=False)
+    radius_m: int = Field(ge=100,le=50000)
+    enabled: bool = True
+    notify_entry: bool = True
+    notify_exit: bool = True
+class SafeZoneUpdate(BaseModel):
+    name: str = Field(min_length=1,max_length=64)
+    latitude: float = Field(ge=-90,le=90,allow_inf_nan=False)
+    longitude: float = Field(ge=-180,le=180,allow_inf_nan=False)
+    radius_m: int = Field(ge=100,le=50000)
+    enabled: bool
+    notify_entry: bool
+    notify_exit: bool
 class RecoveryCaseCreate(BaseModel):
     report_type: str = Field(pattern=r"^(lost|stolen|reset_recovery|ownership_conflict)$")
     summary: str = Field(min_length=10,max_length=500)
+
+class RecoveryAssistantInput(BaseModel):
+    question: str = Field(min_length=2, max_length=800)
+    use_local_ollama: bool = False
+    include_incident_report: bool = False
+
+class RemoteCommandInput(BaseModel):
+    message: str | None = Field(default=None,min_length=1,max_length=160)
+    action: Literal["ring","stop_ringing","lost_mode_enable","lost_mode_disable","lost_contact_message","request_location","complete_recovery"]
+    expires_in_seconds: int = Field(default=300,ge=1,le=900)
+    idempotency_key: UUID = Field(default_factory=uuid4)
+    @field_validator("message")
+    @classmethod
+    def clean_message(cls,value):
+        if value is None: return None
+        cleaned=" ".join(value.split())
+        if not cleaned: raise ValueError("Message cannot be empty")
+        return cleaned
+    @field_validator("action")
+    @classmethod
+    def validate_action_message(cls,value,info):
+        message=info.data.get("message")
+        if value=="lost_contact_message" and not message: raise ValueError("A contact message is required")
+        if value!="lost_contact_message" and message is not None: raise ValueError("Message is allowed only for lost_contact_message")
+        return value
+
+class InstallationSignature(BaseModel):
+    ownership_epoch: int = Field(ge=1)
+    timestamp: int = Field(ge=1)
+    nonce: str = Field(pattern=r"^[A-Za-z0-9_-]{22,128}$")
+    signature: str = Field(min_length=80,max_length=256)
+
+class RemoteCommandAcknowledgement(InstallationSignature):
+    installation_id: UUID
+    status: Literal["executed","failed"]
+    failure_code: str | None = Field(default=None,pattern=r"^[a-z][a-z0-9_]{0,39}$")
+
+class PushRegistrationInput(InstallationSignature):
+    provider: Literal["fcm","apns"]
+    token: str = Field(min_length=32,max_length=4096)
+
 class EmailRegister(BaseModel):
     name: str | None = Field(default=None,min_length=1,max_length=100)
     phone: str | None = Field(default=None,pattern=r"^\+[1-9]\d{7,14}$")
@@ -105,9 +169,9 @@ class SessionOutput(BaseModel):
     refresh_token: str
     token_type: str="bearer"
 class UserOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: UUID
     status: str
-    class Config: from_attributes=True
 class DeviceOutput(BaseModel):
     traceback_device_id: UUID
     installation_id: UUID

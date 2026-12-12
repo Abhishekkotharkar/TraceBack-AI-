@@ -30,6 +30,11 @@ erDiagram
   DEVICE ||--o{ EMERGENCY_RESCUE_SHARE : snapshot_of
   USER ||--o{ PROTECTION_PREFERENCE : configures
   DEVICE ||--o{ PROTECTION_PREFERENCE : for
+  USER ||--o{ SAFE_ZONE : configures
+  DEVICE ||--o{ SAFE_ZONE : monitored_by
+  SAFE_ZONE ||--o{ GEOFENCE_ALERT : records
+  LOCATION_REPORT ||--o{ GEOFENCE_ALERT : causes
+  GEOFENCE_ALERT ||--o| NOTIFICATION : queues
 ```
 
 Audit, outbox, OTP challenges, verification tokens, abuse cases, deletion jobs, and BLE sightings are supporting entities described in [table schemas](TABLE_SCHEMAS.md). The diagram does not imply cascading deletion of all evidence or blanket access across relationships; [retention](DATA_RETENTION.md) and authorization govern those separately.

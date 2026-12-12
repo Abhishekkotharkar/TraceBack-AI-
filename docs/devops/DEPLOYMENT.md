@@ -8,7 +8,7 @@ Production activation follows Phase 12 evidence review and Phase 13 staged rollo
 
 ## Current staging bootstrap (2026-12-04)
 
-An Oracle Ubuntu 24.04 VM at `STAGING_HOST_OR_IP` serves the FastAPI staging API through Nginx. Public `/health/live` and `/health/ready` checks returned HTTP 200 over a publicly trusted Let’s Encrypt IP certificate (six-day lifetime); HTTP redirects to HTTPS. Certbot's renewal timer is enabled with Nginx stop/start hooks, but a renewal dry run did not complete, so renewal is not yet verified.
+An Oracle Ubuntu 24.04 VM at `STAGING_HOST_OR_IP` serves the FastAPI staging API through Nginx. Public `/health/live` and `/health/ready` checks returned HTTP 200 over a publicly trusted Letâ€™s Encrypt IP certificate (six-day lifetime); HTTP redirects to HTTPS. Certbot's renewal timer is enabled with Nginx stop/start hooks, but a renewal dry run did not complete, so renewal is not yet verified.
 
 The API runs as a non-root systemd service on `127.0.0.1:8001`. PostgreSQL/PostGIS has an isolated `traceback` database at migration `0007_unverified_contact_phone`; Redis listens only on loopback. Existing `jarvis` PostgreSQL data was left untouched. Staging API registration/login and an authenticated owner-device-list check passed using synthetic data that was deleted after the test. The Android staging APK was built against this HTTPS origin and installed on CPH2691, but interactive phone login and location upload were not verified. Do not use this endpoint for real user data or treat it as production. Production activation and app publication still need separate approval. See [CI/CD](CI_CD.md), [rollback](ROLLBACK.md), [migration plan](../database/MIGRATIONS.md), and [Phase 13](../management/PHASE_13.md).
 
@@ -20,6 +20,23 @@ Deployed the current backend application source to this staging VM after confirm
 
 The device hardware schema was updated to accept the Android-supported `charging` field and nullable battery values. The database remained at migration head `0007_unverified_contact_phone`; no migration was required. The `traceback-api` service is active, local readiness returned 200, the protected security-status route returned 401 without authentication, and the deployed `schemas.py` SHA-256 matched the workspace. A physical CPH2691 registration attempt passed hardware validation but was rejected with 403 `Verified mobile number required`, which is the server's ownership-verification requirement. The shared staging environment is configured as `staging`, so it does not expose development OTP codes; no SMS provider is wired into the OTP challenge route. Do not change staging to `development` to bypass verification. No production deployment or app publication occurred.
 
+## SMS gateway provider configuration
+
+The TraceBack website and Android client already call the TraceBack OTP challenge and verification routes. To deliver those server-generated challenges through the Free OTP Gateway phone, configure the TraceBack API environment with `TRACEBACK_SMS_PROVIDER=free_otp_gateway`, `TRACEBACK_SMS_GATEWAY_URL=https://<private-gateway-host>`, and `TRACEBACK_SMS_GATEWAY_API_KEY=<phone-app-api-key>`. The key belongs only in the backend secret store. The gateway URL must use HTTPS outside local development; use a private VPN or authenticated TLS tunnel between the API and phone. Never expose the phone's port 8080 publicly. After setting secrets, restart the API and test using a designated QA phone. A gateway HTTP acknowledgement means queued, not confirmed delivery. Real OTP sending has not been configured or tested in staging/production.
+
 ## Staging phone-link security update - 2026-12-05
 
 Deployed the account-bound phone-link endpoints and hardware telemetry schema to the staging VM after the isolated 38-test backend suite passed. No database migration was required. The API service is active; local readiness returned 200 and an unauthenticated phone-link request returned 401. The prior app source is backed up at `/srv/traceback/backups/app-pre-phone-link-20261205/app`. An updated v0.6.0 staging APK was installed over the existing app on CPH2691 with app data preserved, and the new phone-verification UI was opened. An authenticated request from the app returned 503 before creating an OTP challenge. Staging is deliberately not in development mode and has no SMS delivery integration, so it cannot send a code; the app must not be described as having completed verification. Production was not changed.
+
+## 2026-12-09 - Public staging web preview
+
+- Built the current `apps/web` source as a Next.js 15 standalone artifact and deployed it to the existing Oracle staging VM `130.210.115.125` as the non-root `traceback-web` systemd service on `127.0.0.1:3000`. Node.js `24.24.0` is installed. Nginx serves the UI over HTTPS and keeps `/api/v1/` plus `/health/` routed to the existing FastAPI service. Previous Nginx site config is backed up at `/etc/nginx/sites-available/default.pre-traceback-web-20261209`.
+- External checks: `https://130.210.115.125/` returned HTTP 200 with TLS verification success; `/health/ready` returned 200; unauthenticated `/api/v1/auth/security-status` returned 401. The certificate renewal timer is active; the Certbot renewal dry-run succeeded on 2026-12-09.
+- This is a public staging preview, not production. The API/database remain at migration `0007`; current uncommitted web changes include features whose migrations `0008` and `0009` have not been run on staging. SMS OTP delivery is not configured. Do not use real accounts, IMEIs, location history, or recovery evidence; do not claim the full recovery workflow is live. Production readiness remains no-go.
+
+
+## 2026-12-09 - TraceBack domain and HTTPS activation
+
+- Confirmed the DNS A record for `tracebackai.praxoraa.dpdns.org` resolves to `130.210.115.125`. Certbot issued a hostname certificate at `/etc/letsencrypt/live/tracebackai.praxoraa.dpdns.org/`; it is valid through 2027-03-09 and the Certbot scheduled renewal is enabled.
+- Nginx now serves the web UI at `https://tracebackai.praxoraa.dpdns.org/`, keeps `/api/v1/` and `/health/` on FastAPI, and redirects HTTP plus the IP HTTPS endpoint to the domain. External checks returned domain UI HTTP 200 with TLS verification success and API health HTTP 200. Nginx backup: `/etc/nginx/sites-available/default.pre-traceback-domain-20261209`.
+- The limitations in the public staging preview entry above still apply; this domain does not make the service production-ready.

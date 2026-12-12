@@ -45,6 +45,7 @@ async def principal(request:Request,authorization:str|None=Header(default=None),
     if not user or user.status!="active": raise HTTPException(401,"Invalid session")
     roles=list((await db.scalars(select(UserRole.role).where(UserRole.user_id==uid))).all())
     request.state.session=session
+    request.state.access_token_expires_at=int(claims["exp"])
     return user,roles
 
 def require_role(*allowed):

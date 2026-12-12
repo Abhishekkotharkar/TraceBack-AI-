@@ -4,7 +4,9 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   reporter: "list",
-  use: { baseURL: "http://127.0.0.1:3100", trace: "retain-on-failure" },
+  use: { baseURL: "http://localhost:3100", trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: { command: "npm run dev -- --hostname 127.0.0.1 --port 3100", url: "http://127.0.0.1:3100", reuseExistingServer: !process.env.CI, timeout: 120_000 },
+  // Launch Next directly so Playwright can terminate its owned server without
+  // leaving an npm wrapper or child process behind on Windows.
+  webServer: { command: "node ./node_modules/next/dist/bin/next dev --hostname localhost --port 3100", url: "http://localhost:3100", env: { TRACEBACK_QA_API_URL: "" }, reuseExistingServer: !process.env.CI, timeout: 120_000, gracefulShutdown: { signal: "SIGTERM", timeout: 5_000 } },
 });

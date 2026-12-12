@@ -158,14 +158,22 @@ class DeviceService:
         key.status="active"
         installation=await self.db.get(DeviceInstallation,challenge.installation_id);installation.status="active"
         return {"traceback_device_id":challenge.device_id,"installation_id":installation.id,"device_ownership_id":owner.id,"activation_state":"active"}
-    async def consent(self,user_id,installation_id,purpose,granted):
-        from .models import DeviceInstallation,DeviceOwnership
+    async def consent(self,user_id,installation_id,purpose,granted,request_id=""):
+        from .models import DeviceInstallation,DeviceOwnership,SafeZone,ApiAuditLog
+        # Location reads/uploads use this same lock so withdrawal takes effect
+        # for every request that begins after the withdrawal transaction commits.
+        await self.db.scalar(select(User.id).where(User.id==user_id).with_for_update())
         install=await self.db.scalar(select(DeviceInstallation).join(DeviceOwnership,DeviceInstallation.ownership_id==DeviceOwnership.id).where(DeviceInstallation.id==installation_id,DeviceOwnership.user_id==user_id,DeviceOwnership.ended_at.is_(None)))
         if not install: raise HTTPException(404,"Resource not found")
         now=datetime.now(timezone.utc)
         if not granted:
             await self.db.execute(update(DevicePermission).where(DevicePermission.installation_id==install.id,DevicePermission.purpose==purpose,DevicePermission.granted_at.is_not(None),DevicePermission.revoked_at.is_(None)).values(revoked_at=now))
             await self.db.execute(update(ConsentRecord).where(ConsentRecord.user_id==user_id,ConsentRecord.purpose==purpose,ConsentRecord.granted_at.is_not(None),ConsentRecord.revoked_at.is_(None)).values(revoked_at=now))
+            if purpose=="location":
+                # Consent withdrawal immediately pauses all zones; granting
+                # consent later never silently re-enables monitoring.
+                await self.db.execute(update(SafeZone).where(SafeZone.owner_id==user_id,SafeZone.enabled.is_(True)).values(enabled=False,last_state="unknown",last_observed_at=None))
+                self.db.add(ApiAuditLog(request_id=request_id,action="safe_zone.paused_consent_revoked",actor_id=user_id))
         self.db.add(DevicePermission(installation_id=install.id,purpose=purpose,granted_at=now if granted else None,revoked_at=None if granted else now))
         await self.db.flush()
         self.db.add(ConsentRecord(user_id=user_id,purpose=purpose,granted_at=now if granted else None,revoked_at=None if granted else now))

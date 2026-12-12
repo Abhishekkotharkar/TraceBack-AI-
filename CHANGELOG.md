@@ -1,5 +1,102 @@
 # Changelog
 
+## 2026-12-12 - Free OTP Gateway transport for TraceBack verification
+
+- Added a server-side `free_otp_gateway` SMS transport for existing TraceBack-generated OTPs and account phone-link challenges. The web and Android clients retain the existing TraceBack API flow.
+- Requires a backend-only gateway API key and HTTPS URL in production. Development HTTP is limited to loopback; real provider selection suppresses development-code disclosure. Gateway errors fail closed and do not expose provider response details.
+- Verification: mocked gateway/Twilio SMS transport tests passed 6/6, Python compilation passed, and `git diff --check` passed. No live gateway credentials were configured and no staging/production service was changed.
+
+## 2026-12-11 - Unified TraceBack portal and map-first recovery UI
+
+- Removed the visible local QA portal badge and extra QA entry presentation. Local QA continues through the same sign-in page only when the isolated API is configured at loopback HTTP port 8102; production middleware returns 404 for `/qa-location` and `/api/qa/*`.
+- Owner and administrator accounts now share the same sign-in. Post-login navigation uses the authenticated server role; the `/admin` route checks the current bearer session and server role, while sensitive counts continue to require fresh MFA. Added a same-origin account security-status BFF route.
+- Reworked web Recover into a responsive map-and-device-panel layout, retaining provider disclosure and server-only location details. Refined Android Home to distinguish the current phone's local position from registered account devices.
+- Verification: web lint, TypeScript and Playwright 26/26 passed. Android unit tests passed 29/29 and `assembleDebug` passed. Debug APK: `apps/android/app/build/outputs/apk/debug/app-debug.apk`, version 0.6.1, SHA-256 `3EB2CD4184DF167917DB8DFFA493579F31869507943C527A8BBEDA420E8508ED`. It was not installed; the connected phone's app was left unchanged because the approved update target is a signed public release. Physical UI and live-site checks remain NOT RUN. No deployment or publication occurred; production remains NO-GO.
+- Local web preview on 2026-12-12 responded on `http://127.0.0.1:3001/`; `/`, `/login`, and `/location` returned 200 and `/qa-location` redirected to `/location`. The ignored local QA target is `http://127.0.0.1:8102/`, but that API is not listening, so QA sign-in and location retrieval were NOT RUN. No live site was changed.
+
+## 2026-12-11 - Security remediation continuation (F-01..F-14)
+
+- Fixed local protected-route `Invalid URL` behavior by validating the configured production web origin and emitting same-origin `/login` redirects. Added per-request CSP nonce and browser security headers. Disabled the incomplete public `/admin` UI while retaining backend role/MFA authorization for admin APIs.
+- Added dedicated PostgreSQL bootstrap, migration, and non-superuser runtime roles for fresh Compose databases; added append-only/no-truncate triggers for application audit tables; `/health/ready` now fails closed unless the database is at migration `0013_append_only_audit`.
+- Added optional Twilio SMS transport that fails closed when real configuration is absent, plus transport tests. Updated vulnerable pinned Python dependencies; npm and Python dependency audits report zero known vulnerabilities.
+- Added encrypted `age` PostgreSQL backup and guarded disposable-database restore scripts, a GitHub Actions CI workflow, and generated web/backend CycloneDX SBOMs. Added Android notification settings guards, KTX cleanup, extraction rules, and monochrome icon metadata.
+- Verification: Playwright 24/24 passed; web lint and TypeScript passed; npm audit 0 findings; pip-audit 0 findings; selected backend suite 39 passed in a fresh temporary environment; static Alembic head 0013 and Python compilation passed. Android unit tests (29) and `lintDebug` passed; lint still reports 18 warnings/advisories. Full backend integration was blocked by the absent Docker Desktop Linux engine. Web production build and live database migration were not run.
+- Public, unauthenticated read-only checks still show the old deployed artifact (`/dashboard` redirects to `https://localhost:3000/login`; `/admin` returns 200). No production configuration/data, deployment, credentials, paid services, or app publication were changed. Production remains NO-GO.
+
+## 2026-12-11 - Full source, app, and website audit continuation
+
+- Updated [FINAL_AUDIT.md](docs/recovery-intelligence/FINAL_AUDIT.md) with fresh evidence: 36 backend unit/schema tests passed with synthetic settings, web lint and TypeScript passed, Android release lint passed, static migration head is `0012_single_admin`, and the isolated API suite was blocked by unavailable Docker Desktop.
+- Reproduced one Playwright failure (21 passed, 1 failed) on the unauthenticated `/dashboard` route, which reports Next.js `Invalid URL`. Reconfirmed public protected routes redirect to `https://localhost:3000/login` and `/admin` exposes a synthetic preview without authentication.
+- The site login page identifies the experience as a prototype using simulated data. Production remains NO-GO. No application behavior, deployment, server configuration, or published artifact was changed.
+
+## 2026-12-11 - RIE Phase 9 audit continuation
+
+- Reviewed the existing production audit against the current checkout and retained the NO-GO verdict.
+- Documentation verification passed with 202 Markdown files and 1,044 relative links; `git diff --check` passed. No new product tests or live-service checks were run. No deployment or app publication occurred.
+
+## 2026-12-10 - Read-only live website audit
+
+- Verified the public TraceBack domain serves the owner-recovery portal over HTTPS. `/` and `/login` returned 200; `/health/ready` returned `{"status":"ready"}`; unauthenticated device and security-status APIs returned 401; HTTP redirected to HTTPS.
+- Found `/devices`, `/retailer`, and `/dashboard` redirect to `https://localhost:3000/login`. `/admin` is publicly reachable as a synthetic preview with no authentication, and the public landing page says `Local QA portal`. HSTS, frame/content-type/referrer headers were present; CSP and Permissions-Policy were absent on the tested pages.
+- Confirmed the repository still contains Android, iOS, and one Next.js web app; `apps/admin` and `apps/retailer` are documentation-only folders, with their route content (where implemented) under `apps/web`. No login, real account data, coordinates, or live configuration was accessed or changed. The exact deployed revision and migration level remain unverified.
+
+## 2026-12-10 - Connected QA handset smoke check
+
+- Built the isolated QA APK from the current workspace and updated only `ai.traceback.android.qa` over USB. The v0.6.0 artifact is `apps/android/app/build/outputs/apk/qa/app-qa.apk` (SHA-256 `B1EA18BDC46B3EA03988AD42BA6D8D3AB8FC2F85D6866DAC85573FFB03C10CA1`); the dirty workspace does not provide commit provenance. The regular and staging app variants and their app data were left untouched.
+- Verified the QA app launches without an observed crash, navigates Welcome to sign-in, and validates a blank email locally. No credentials were entered and no account was switched.
+- Forced a fresh Android unit-test run from `apps/android`: `:app:testDebugUnitTest --rerun-tasks --no-daemon` passed 29 tests, with 0 failures.
+- Server-backed handset checks remain NOT RUN: local API port 8102 had no listener, USB reverse was not configured, Docker Desktop's Linux engine was unavailable, and location/notification permissions were denied. Enrollment, upload, second-session visibility, offline Last seen, account isolation and consent revocation are not verified. No confirmed app defect was found in the smoke check; no deployment, release or app publication occurred.
+
+## 2026-12-10 - RIE Phase 9 final security and production audit
+
+- Added [FINAL_AUDIT.md](docs/recovery-intelligence/FINAL_AUDIT.md) with security findings, platform/integration limits, reproducible check results and production release requirements; verdict is NO-GO.
+- Hardened Android recovery notification calls against a permission revocation race by handling `SecurityException`. Narrowed three Playwright assertions to the intended recovery panel or message after new UI panels made the original selectors ambiguous.
+- Verification: 34 selected backend tests passed; backend compilation and migration graph inspection passed; web lint, TypeScript, production build and 22 Playwright E2E tests passed; Android had 29 unit tests pass and lint pass (0 errors, 38 warnings). Full DB integration was blocked by unavailable Docker; full npm audit reports six development advisories; Android release build failed closed without a configured approved HTTPS API URL; iOS and physical device tests were NOT RUN. `python scripts/verify_docs.py` passed (202 Markdown files, 1,043 relative links, 53 requirements and 53 planned acceptance cases); `git diff --check` passed.
+- No production/staging changes, release publication, paid service, real customer location data, or commit.
+
+## 2026-12-10 - RIE Phase 8 offline recovery research
+
+- Added a platform feasibility matrix, pre-prototype threat model, staged prototype gates and proposed measurable BLE test criteria.
+- Updated offline recovery, Bluetooth, anti-stalking, platform feasibility, architecture decision, acceptance traceability, task backlog and RIE planning documentation. Android/iOS background limits, permission boundaries, ecosystem tracker-alert limitations and the existing code status are stated explicitly.
+- Research only: no BLE scan/advertise code, sighting endpoint, protocol, feature flag, migration, production setting, APK or deployment was created. Physical-device, battery and anti-stalking experiments were NOT RUN; AT-022 through AT-024 remain NOT RUN.
+- Verification: `python scripts/verify_docs.py` PASS (201 Markdown files, 1,032 relative links, 53 requirements and 53 acceptance cases); `git diff --check` PASS. The validator reports zero product tests run. Automated app/backend tests were not run because no runtime code changed.
+
+## 2026-12-10 - RIE Phase 7 AI recovery assistant
+
+- Added an owner/current-epoch recovery-assistant API and normal-session web BFF. Retained location/history/telemetry is included only with active account consent and a recorded active installation permission grant; answers distinguish saved observations, unknown connection state and reported accuracy uncertainty.
+- Added deterministic local question handling and an opt-in, explicitly configured local Ollama intent classifier. Only the bounded question is sent to Ollama; no device data, coordinates, telemetry, history or credentials are sent. Ollama failure uses deterministic rules. No external AI provider is integrated.
+- Added selected-device owner UI and a separate explicit JSON incident-summary download action. No automatic authority submission, identity inference, CCTV access or command execution is implemented.
+- Verification for this change: docs validation passed (197 Markdown files, 988 relative links, 53 requirements/acceptance cases); backend Python compilation, web lint, TypeScript, optimized Next.js build and `git diff --check` passed. Automated tests were NOT RUN. No PostgreSQL/Redis runtime integration, physical-device, configured Ollama or production/deployment check was performed; Phase 7 remains unverified at runtime.
+
+## 2026-12-09 - RIE Phase 5 consent-based safe zones
+
+- Added owner/current-epoch safe-zone CRUD, PostGIS-backed distance evaluation, accuracy-circle uncertainty handling, stale/future/out-of-order suppression, first-fix baselines, separate entry/exit preferences and audit events.
+- Added transactionally recorded, deduplicated in-app geofence notifications and an owner web panel for map/coordinate center selection, radius configuration, edit, disable, delete and alert history. Tile styles must use HTTPS and are loaded only after the existing provider disclosure.
+- Consent withdrawal now serializes with safe-zone writes, report ingestion and alert-history reads; it pauses existing zones and clears their baseline. Alert records cascade with retained location deletion. No push delivery or native safe-zone UI is claimed.
+- Verification: 14 backend tests (9 geometry cases, model inventory and 4 location regressions), Python compile, web lint, TypeScript, optimized build, seven Playwright BFF tests, docs verification and diff check passed. PostGIS/API integration and migration 0010 were NOT RUN because Docker Desktop's Linux engine was unavailable. No physical-device or production checks were run.
+
+## 2026-12-09 - RIE Phase 3 location history
+
+- Added TB-049 for owner-controlled, consent-gated history using only server-saved fixes. Backend history now supports timezone-aware date bounds, stable keyset pagination, current-owner/epoch/installation authorization and auditing.
+- Added owner retention preferences (1, 3 or 7 days; seven-day service cap), immediate active-store purge on reduction, a B-tree access index and PostGIS GiST location index in migration 0008. Current owners can delete the device's current-epoch locations and telemetry even after location consent is withdrawn; reads remain consent-gated.
+- Extended the existing web recovery view and isolated QA route with date filters, chronological fix timeline, start/end map markers, accuracy visualization, explicit non-verified connector copy, discrete fix playback, retention selection and deletion confirmation. No interpolated point or route is claimed.
+- Verification: web lint, TypeScript, Next.js build, docs verification and 3 existing backend unit tests passed. All 18 Playwright cases reported passing, but the test process did not exit after the final result and required interruption. Docker-backed PostgreSQL/PostGIS tests and migration execution were blocked because Docker Desktop was unavailable. No deployment or production/physical validation occurred.
+
+## 2026-12-08 - RIE Phase 2 authorized phone reports
+
+- Added normal-session `/api/locations`, reused the secure BFF for device listing, renewed sessions with only a refresh cookie, and added normal-session logout. OTP sign-in returns to `/location`; production login shows the existing OTP flow.
+- Enforced current consent and active installation permission on history reads, serialized consent changes against reads/uploads, and applied epoch/installation/retention filters to location and telemetry. Used existing schemas without a migration.
+- Connected registered-device selection, capture/receipt times, accuracy/source, freshness aging, reported telemetry and explicit no-report/revoked/offline/error states. Obsolete in-flight responses are ignored; denials clear coordinates. Connection state remains unknown.
+- Added real auth/PostGIS tests with synthetic signed reports and local BFF/browser fixtures. Fixed the registration test's DB pool cleanup across event loops. Backend: 49 passed; web: 16 passed; lint and TypeScript passed. Physical-device and production SMS validation remain outstanding. No deployment or app publication occurred.
+
+## 2026-12-08 - Recovery Intelligence Engine Phase 0 audit and Phase 1 map
+
+- Audited the web, backend, PostGIS, Android and iOS location surfaces and recorded the pre-change baseline. Cloned OSIRIS to a temporary reference directory, confirmed its MIT license, and documented reusable map patterns and excluded OSINT/surveillance dependencies; no OSIRIS source was copied into TraceBack.
+- Added requirement TB-048 and ADR-019; created the RIE plan, rules, UI, API, OSIRIS integration and third-party notice documents.
+- Added MapLibre GL JS to the existing web app. The loopback QA owner viewer renders the server-returned report, accuracy area, time and freshness, with controls, attribution, errors and a tile-provider disclosure before the first external request. The generic prototype map is now neutral/unavailable in production and simulated only in development.
+- Verification: web lint, TypeScript, optimized build and all 10 Playwright E2E tests passed; `npm audit --omit=dev` found 0 production dependency vulnerabilities; docs verification passed (197 Markdown files, 954 links). Full `npm audit` found six low/moderate advisories in the development ESLint dependency tree; its suggested forced ESLint major upgrade was not applied. The existing location-recovery unit baseline passed 3 tests. The Docker-backed full backend suite and physical-device tests were not run because Docker was unavailable and this change is web-only.
+- The normal OTP-session location BFF is still missing. The map implementation is QA-only and is not production recovery readiness. No deployment or publishing occurred.
+
 ## 2026-12-08 - Consolidated local recovery portal
 
 - Reworked the existing web entry page to bring owner login, registration, guest-assisted sign-in, and lost/found-phone guidance into one portal. The owner recovery page is `/location`; `/qa-location` redirects there.
@@ -309,3 +406,21 @@ Current-preview verification: six Android JVM tests and debug build passed. Upda
 
 - Android now displays a friendly server-connection message when login or another API request fails due to network I/O instead of exposing the raw OkHttp stream error.
 - Verified local API unreachable and Docker engine unavailable; rebuilt and installed the updated debug APK on CPH2691 / Android 16. A successful login could not be verified because the API service is stopped.
+## 2026-12-09 — Recovery Intelligence Phase 4 (in progress)
+
+- Added signed stable UUIDs to cloud location reports and durable per-installation duplicate prevention for encrypted offline retries.
+- Added a FastAPI one-use location WebSocket ticket, exact Origin allowlist, owner/session/epoch/consent/installation rechecks, and post-commit Redis event hints with no coordinates.
+- Added optional web WSS refresh with exponential reconnection, visible-page 90-second anti-entropy polling, and polling fallback; added Nginx WSS upgrade route.
+- Added tests for event-ID signature binding, BFF ticket forwarding, owner/consent/socket contract, and retry deduplication. Backend live WebSocket/PostGIS/Redis tests and migration 0009 remain unrun because Docker Desktop's Linux engine is unavailable. Playwright cases all reported pass, but Windows teardown remains non-clean.
+- No production deployment, remote start, OS restriction bypass or fixed update interval was introduced.
+
+## 2026-12-09 - Public staging web preview
+
+- Published the current Next.js web source to the existing Oracle staging IP behind HTTPS. Standalone build succeeded; `traceback-web` runs as a non-root systemd service, and Nginx preserves FastAPI health and `/api/v1/` routing.
+- External HTTP checks: web 200 with TLS verification, health 200, protected API route 401 unauthenticated.
+- Staging only: migrations 0008/0009 have not been deployed; SMS OTP delivery is not configured. Do not use real user/device/location/recovery data; production remains no-go.
+
+## 2026-12-09 - TraceBack domain activated
+
+- Pointed `tracebackai.praxoraa.dpdns.org` at the staging site with a valid HTTPS certificate. HTTP and IP access redirect to the domain; external page and API health checks passed.
+- Production readiness remains no-go; the existing staging API/migration and SMS OTP limitations still apply.

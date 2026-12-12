@@ -17,6 +17,8 @@ import ai.traceback.android.core.location.LocationSessionState
 import ai.traceback.android.core.location.SignedLocationReport
 import ai.traceback.android.core.network.ApiDevice
 import ai.traceback.android.core.network.ApiFailure
+import ai.traceback.android.core.network.RemoteCommandProof
+import ai.traceback.android.core.network.RemoteCommandNotifications
 import ai.traceback.android.core.network.HardwareInfoCollector
 import ai.traceback.android.core.storage.enqueueLocationSync
 import ai.traceback.identity.DeviceIdentityKeyStore
@@ -360,6 +362,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val first = mutable.value.devices.firstOrNull()
         if (first != null && mutable.value.selectedInstallationId == null) selectDevice(first.id)
+        mutable.value.selectedDeviceId?.let { deviceId -> runCatching { syncCommandsForLocalInstallation(deviceId) } }
     }
 
     fun selectDevice(id: String) = runRequest {
@@ -653,6 +656,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         accountSecurity?.let { account ->
             mutable.update { old -> old.copy(accountSecurityStatusAvailable = true, protectionHealth = JSONObject(old.protectionHealth.toString()).apply {
+                put("is_admin", account.optBoolean("is_admin"))
                 put("mfa_enabled", account.optBoolean("mfa_enabled"))
                 put("unused_recovery_codes", account.optInt("unused_recovery_codes"))
                 put("backup_recovery_ready", account.optBoolean("backup_recovery_ready"))
@@ -666,6 +670,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { old ->
             val mergedHealth = health?.let { JSONObject(it.toString()) } ?: JSONObject(old.protectionHealth.toString())
             if (accountSecurity != null) {
+                mergedHealth.put("is_admin", accountSecurity.optBoolean("is_admin"))
                 mergedHealth.put("mfa_enabled", accountSecurity.optBoolean("mfa_enabled"))
                     .put("unused_recovery_codes", accountSecurity.optInt("unused_recovery_codes"))
                     .put("backup_recovery_ready", accountSecurity.optBoolean("backup_recovery_ready"))
@@ -711,7 +716,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         verifyMfaStepUpIfConfigured()
         val device=mutable.value.selectedDeviceId ?: error("Select an owned device first.")
         val result=api.setLostMode(device,true)
-        mutable.update { it.copy(result = "Lost Mode request saved; acknowledgement: ${result.optBoolean("acknowledged", false)}.") }
+        val commandStatus=result.optString("status","pending")
+        runCatching { syncCommandsForLocalInstallation(device) }
+        mutable.update { it.copy(result = "Lost Mode command status: $commandStatus. A signed phone acknowledgement is required before it is shown as executed.") }
+    }
+
+    fun syncRemoteCommandsNow() = runRequest {
+        val device=mutable.value.selectedDeviceId ?: error("Select a device first.")
+        syncCommandsForLocalInstallation(device)
+        mutable.update { it.copy(result = "Checked this enrolled phone for pending owner commands. Offline phones and OS-delayed work may remain pending until the app connects.") }
+    }
+
+    private suspend fun syncCommandsForLocalInstallation(deviceId: String) {
+        val installation=secure.deviceInstallationId(deviceId) ?: return
+        if (secure.activeDeviceId()!=deviceId || secure.activeInstallationId()!=installation) return
+        val alias=secure.deviceKeyAlias(deviceId) ?: return
+        val epoch=secure.deviceOwnershipEpoch(deviceId) ?: mutable.value.devices.firstOrNull { it.id==deviceId }?.epoch ?: return
+        val proof=RemoteCommandProof.create(keys,alias,"commands-pull",installation,epoch)
+        val commands=api.pullRemoteCommands(installation,proof)
+        for (index in 0 until commands.length()) {
+            val command=commands.optJSONObject(index) ?: continue
+            val commandId=command.optString("command_id")
+            if (!commandId.matches(Regex("^[0-9a-fA-F-]{36}$"))) continue
+            val action=command.optString("action")
+            val message=command.optString("message").takeUnless { it=="null" }
+            val execution: Pair<String,String?>?=runCatching {
+                when(action) {
+                    "ring" -> if (RemoteCommandNotifications.ring(getApplication(),secure,deviceId,commandId)) "executed" to null else "failed" to "notifications_permission_denied"
+                    "stop_ringing" -> if (RemoteCommandNotifications.stopRing(getApplication(),secure,deviceId)) "executed" to null else "failed" to "notifications_permission_denied"
+                    "lost_mode_enable" -> { secure.setRemoteLostMode(deviceId,true); "executed" to null }
+                    "lost_mode_disable" -> { secure.setRemoteLostMode(deviceId,false); "executed" to null }
+                    "lost_contact_message" -> if (!message.isNullOrBlank() && RemoteCommandNotifications.showContactMessage(getApplication(),commandId,message)) "executed" to null else "failed" to "notifications_permission_denied"
+                    "complete_recovery" -> { secure.setRemoteLostMode(deviceId,false); "executed" to null }
+                    "request_location" -> if (LocationSessionState.state.value.running && LocationSessionState.state.value.mode==LocationSessionMode.CLOUD && secure.hasLocationConsent(deviceId)) null else "failed" to "location_session_not_active"
+                    else -> "failed" to "unsupported_action"
+                }
+            }.getOrElse { "failed" to "execution_failed" }
+            // For a location request, the next real signed report from this
+            // consented cloud session is the acknowledgement; do not claim
+            // execution merely because the app received the command.
+            if (execution==null) continue
+            val (status,failure)=execution
+            val ack=RemoteCommandProof.create(keys,alias,"command-ack",installation,epoch,commandId,status,failure.orEmpty())
+            api.acknowledgeRemoteCommand(commandId,installation,ack,status,failure)
+        }
     }
     fun saveProtectionPreferences() = runRequest {
         val device = mutable.value.selectedDeviceId ?: error("Select a device first.")

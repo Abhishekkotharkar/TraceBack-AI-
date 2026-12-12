@@ -117,13 +117,18 @@ async def test_otp_does_not_disclose_development_code_in_production(monkeypatch)
     monkeypatch.setattr(main, "IdentityService", IdentityStub)
     monkeypatch.setattr(main, "settings", SimpleNamespace(environment="production", otp_ttl_seconds=300))
 
-    result = await main.start_otp(OtpStart(phone="+15551234567"), request_for_test(), object())
+    with pytest.raises(HTTPException) as error:
+        await main.start_otp(OtpStart(phone="+15551234567"), request_for_test(), object())
 
-    assert "development_code" not in result
+    assert getattr(error.value, "status_code", None) == 503
 
 
 @pytest.mark.asyncio
 async def test_phone_link_simulation_is_unavailable_outside_development(monkeypatch):
+    async def allow_step_up(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(main, "require_owner_step_up", allow_step_up)
     monkeypatch.setattr(main, "settings", SimpleNamespace(environment="staging"))
     with pytest.raises(HTTPException) as error:
         await main.start_phone_link(OtpStart(phone="+15551234567"), request_for_test(), SimpleNamespace(id=uuid4()), object())

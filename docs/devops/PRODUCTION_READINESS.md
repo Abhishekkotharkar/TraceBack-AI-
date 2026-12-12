@@ -32,3 +32,9 @@
 7. Obtain separate explicit approval before any production deployment or public app release.
 
 Related: [deployment](DEPLOYMENT.md), [Docker setup](DOCKER_SETUP.md), [environment config](ENVIRONMENT_CONFIG.md), [rollback](ROLLBACK.md), and [Phase 13](../management/PHASE_13.md).
+
+## Remediation update - 2026-12-11
+
+The source tree now contains separate PostgreSQL bootstrap/migration/runtime roles for a fresh database, migration revision `0013_append_only_audit`, a schema-version readiness check, fail-closed optional Twilio delivery, same-origin web authentication redirects, browser headers, disabled public admin preview, CI checks, Dependabot update configuration, web/backend CycloneDX SBOMs, and an `age`-encrypted dump/isolated restore workflow. These are repository changes only; none was deployed or applied to the existing VM/database.
+
+Current verification is summarized in [the security audit](../recovery-intelligence/FINAL_AUDIT.md). Production stays **NO-GO**: Docker/PostGIS/Redis integration could not run because the local Docker Desktop engine is unavailable; migration 0013 was not applied; current live routes still redirect to `localhost:3000` and expose the old admin preview; no volume encryption, cloud secret manager, external immutable audit sink, monitoring/alerts, SMS/push credentials/delivery checks, backup restore drill, signed release provenance, or physical location/background test is evidenced. `npm audit` and `pip-audit` report no known findings for the audited web/backend manifests. Android unit tests and lint pass with outstanding warnings; iOS/macOS remains unbuilt.

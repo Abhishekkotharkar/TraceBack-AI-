@@ -9,6 +9,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 /** Builds the exact canonical report the backend verifies with the installation P-256 key. */
 object SignedLocationReport {
@@ -37,11 +38,13 @@ object SignedLocationReport {
             .takeIf { it in setOf("unknown", "offline", "wifi", "cellular", "ethernet") }
             ?: "unknown"
         val observedAt = serverTimestamp(fix.observedAt)
+        val eventId = UUID.randomUUID().toString()
         val canonical = canonicalPayload(
             installationId, ownershipEpoch, fix.latitude, fix.longitude,
-            fix.accuracyM.toDouble(), observedAt, battery, charging, network
+            fix.accuracyM.toDouble(), observedAt, battery, charging, network, eventId
         )
         return JSONObject()
+            .put("event_id", eventId)
             .put("installation_id", installationId)
             .put("ownership_epoch", ownershipEpoch)
             .put("latitude", fix.latitude)
@@ -63,7 +66,8 @@ object SignedLocationReport {
         observedAt: String,
         batteryPercent: Int?,
         charging: Boolean?,
-        networkType: String
+        networkType: String,
+        eventId: String? = null
     ): ByteArray {
         fun decimal(value: Double, places: Int) = String.format(Locale.US, "%.${places}f", value)
         val fields = listOf(
@@ -77,7 +81,7 @@ object SignedLocationReport {
             when (charging) { true -> "True"; false -> "False"; null -> "None" },
             networkType
         )
-        return fields.joinToString("|").toByteArray(Charsets.UTF_8)
+        return (if (eventId != null) fields + eventId else fields).joinToString("|").toByteArray(Charsets.UTF_8)
     }
 
     /** Python datetime.isoformat() emits six fractional digits and +00:00 for these reports. */

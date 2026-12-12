@@ -7,3 +7,7 @@ Use atomic Redis operations for counters, with bounded key lifetime and no plain
 When Redis is unavailable, fail closed on OTP, verification, and security-sensitive mutations. Document a deliberate fallback for ordinary reads rather than accidentally removing all controls. Edge throttles complement application checks.
 
 Return 429 with a safe retry indication. Monitor aggregate denials and provider cost; do not log submitted OTPs or raw identifiers. See [API security](../security/API_SECURITY.md).
+
+Safe-zone reads use an account/device limit of 120 per hour. Writes use 20 create and 40 update/delete operations per account/device per hour; alert-history reads use 120 per account/device per hour. Ownership, epoch, consent and installation checks still apply after throttling. Tune only through a requirement change in P02/TB-051 review.
+
+The RIE assistant applies 30 requests per hour across account, device and trusted source-IP dimensions. It audits the authenticated query but does not persist question content. Ollama uses the same API limit; a classifier timeout falls back to local rules and must not be retried in a tight loop. See TB-053.

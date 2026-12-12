@@ -1,6 +1,7 @@
 package ai.traceback.android.core.location
 
 import android.content.Context
+import androidx.core.content.edit
 
 /** Persists the user's cloud-session opt-in; it stores no location or account data. */
 object LocationSessionPreferences {
@@ -11,7 +12,7 @@ object LocationSessionPreferences {
         preferences(context).getBoolean(CLOUD_REPORTING_ENABLED, false)
 
     fun setCloudReportingEnabled(context: Context, enabled: Boolean) {
-        preferences(context).edit().putBoolean(CLOUD_REPORTING_ENABLED, enabled).apply()
+        preferences(context).edit { putBoolean(CLOUD_REPORTING_ENABLED, enabled) }
     }
 
     /** Cloud opt-in takes priority so Home never silently downgrades cloud reporting to local-only. */

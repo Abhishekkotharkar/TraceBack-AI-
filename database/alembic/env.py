@@ -1,9 +1,11 @@
+import os
 from alembic import context
 from sqlalchemy import engine_from_config,pool
 from app.models import Base
 from app.config import settings
 config=context.config
-config.set_main_option("sqlalchemy.url",settings.database_url.replace("+asyncpg","+psycopg").replace("%","%%"))
+migration_url = os.environ.get("TRACEBACK_MIGRATION_DATABASE_URL") or settings.database_url
+config.set_main_option("sqlalchemy.url",migration_url.replace("+asyncpg","+psycopg").replace("%","%%"))
 target_metadata=Base.metadata
 def run_migrations_offline():
     context.configure(url=config.get_main_option("sqlalchemy.url"),target_metadata=target_metadata,literal_binds=True,dialect_opts={"paramstyle":"named"})

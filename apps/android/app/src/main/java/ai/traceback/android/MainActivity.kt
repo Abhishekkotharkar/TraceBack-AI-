@@ -60,6 +60,7 @@ import ai.traceback.android.features.MainViewModel
 import ai.traceback.android.features.SettingsDestinationCatalog
 import ai.traceback.android.features.locationSettingsStatus
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.net.toUri
 import ai.traceback.android.ui.TraceBackTheme
 import ai.traceback.android.ui.LocationMap
 import ai.traceback.android.ui.FinderHome
@@ -97,7 +98,7 @@ fun TraceBackApp(vm: MainViewModel = viewModel()) {
         bottomBar = {
             if (state.signedIn && route in topRoutes) {
                 NavigationBar {
-                    val items = listOf(Triple("home", R.string.nav_home, Icons.Default.Home), Triple("devices", R.string.nav_devices, Icons.Default.Devices), Triple("protect", R.string.screen_protect, Icons.Default.Shield), Triple("recover", R.string.screen_recover, Icons.Default.Search), Triple("settings", R.string.nav_account, Icons.Default.Settings))
+                    val items = listOf(Triple("home", R.string.nav_home, Icons.Default.Home), Triple("devices", R.string.nav_devices, Icons.Default.Devices), Triple("protect", R.string.screen_protect, Icons.Default.Shield), Triple("recover", R.string.nav_recovery, Icons.Default.Search), Triple("settings", R.string.nav_account, Icons.Default.Settings))
                     items.forEach { (target, label, icon) ->
                         NavigationBarItem(selected = route == target, onClick = { nav.navigate(target) { launchSingleTop = true } }, icon = { Icon(icon, contentDescription = null) }, label = { Text(stringResource(label)) })
                     }
@@ -322,7 +323,7 @@ private fun ScreenBody(screen: AppScreen, vm: MainViewModel, nav: NavHostControl
             PrimaryAction("Withdraw location consent", "withdraw_location") { vm.setConsent("location", false) }
             SecondaryAction("Request location permission") { locationPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }
             SecondaryAction("Open Android permission settings") {
-                context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")))
+                context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
             }
         }
         "security" -> FeatureLayout(screen) {
@@ -378,13 +379,23 @@ private fun ScreenBody(screen: AppScreen, vm: MainViewModel, nav: NavHostControl
             val backgroundLocation = Build.VERSION.SDK_INT < 29 || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
             val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
             val powerManager = context.getSystemService(PowerManager::class.java)
-            val batteryExempt = Build.VERSION.SDK_INT < 23 || powerManager.isIgnoringBatteryOptimizations(context.packageName)
+            val batteryExempt = powerManager.isIgnoringBatteryOptimizations(context.packageName)
             StatusCard("Location permission", when { preciseLocation -> "Precise location allowed"; approximateLocation -> "Approximate location allowed"; else -> "Not allowed" })
             StatusCard("Android Location switch", if (locationEnabled) "On" else "Off")
             StatusCard("Background location", if (Build.VERSION.SDK_INT < 29) "Not required by this Android version for the supported foreground session" else if (backgroundLocation) "Allow all the time granted" else "Not granted; local foreground updates may still work")
             StatusCard("Notifications", if (notificationsEnabled) "Allowed" else "Blocked; foreground-service and battery alerts may be hidden")
             StatusCard("Battery optimization", if (batteryExempt) "App exempt from Android optimization" else "Optimization active; Android may delay background work")
             StatusCard("Location service", locationSettingsStatus(state.automaticLocationUpdatesEnabled, state.locationSessionStarting, state.locationSessionRunning, state.locationSessionMode, state.locationSessionError))
+            if (state.accountSecurityStatusAvailable == true && state.protectionHealth.optBoolean("is_admin")) {
+                val portal = BuildConfig.API_BASE_URL.toUri()
+                if (portal.scheme == "https") {
+                    SecondaryAction("Open administrator portal") {
+                        val address = portal.buildUpon().path("/admin").clearQuery().fragment(null).build()
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, address)) }
+                            .onFailure { vm.showSecurityError("Open the TraceBack website in a browser to manage the service.") }
+                    }
+                }
+            }
             PrimaryAction("Sign out on this device") { vm.signOut(); nav.navigate("login") { popUpTo(0) } }
             }
         }
@@ -432,7 +443,7 @@ private fun CurrentPhoneLocationPanel(state: ai.traceback.android.features.AppUi
     state.previewError?.let {
         StatusCard("Location unavailable", it)
         SecondaryAction("Open Location settings") { context.startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
-        SecondaryAction("Open app permission settings") { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))) }
+        SecondaryAction("Open app permission settings") { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }
     }
     // The Home auto-update session is on-device only, but its latest real fix
     // should still be visible on this map instead of leaving the world map centered.
@@ -591,7 +602,7 @@ private fun LocationScreen(screen: AppScreen, state: ai.traceback.android.featur
     if (hasInstallation && !state.locationConsent) SecondaryAction("Record location consent") { vm.setConsent("location", true) }
     if (Build.VERSION.SDK_INT >= 29) {
         StatusCard("Background access", if (backgroundGranted) "Allowed. Android battery controls can still pause updates." else "Cloud reporting in the background requires Allow all the time. Grant it in Android settings.")
-        if (!backgroundGranted) SecondaryAction("Open location permission settings") { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))) }
+        if (!backgroundGranted) SecondaryAction("Open location permission settings") { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }
     }
     if (state.locationSessionRunning) {
         StatusCard(if (state.locationSessionMode == ai.traceback.android.core.location.LocationSessionMode.CLOUD) "Cloud reporting active" else "On-device updates active", "Requested interval about ${state.requestedLocationIntervalMs / 1000} seconds. Android may delay or pause location updates.")
@@ -667,7 +678,8 @@ private fun CapabilityScreen(screen: AppScreen, state: ai.traceback.android.feat
     }
     when (screen.route) {
         "lost_mode" -> {
-            StatusCard("Owner-requested state", "The backend can record Lost Mode. Device acknowledgement remains unavailable until the phone reconnects and synchronizes.")
+            StatusCard("App-level Lost Mode", "The owner request stays pending until this enrolled app fetches it and returns a signed acknowledgement. It cannot lock the Android operating system or control power/reset.")
+            SecondaryAction("Check this phone for pending recovery commands") { vm.syncRemoteCommandsNow() }
             if (state.protectionHealth.optBoolean("mfa_enabled", false)) OutlinedTextField(state.mfaCode, vm::updateMfaCode, Modifier.fillMaxWidth(), label = { Text("Current six-digit MFA code") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true)
             OutlinedTextField(state.appPinInput, vm::updateAppPin, Modifier.fillMaxWidth(), label = { Text("App PIN confirmation") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true)
             PrimaryAction("Confirm and request Lost Mode", enabled = state.appPinInput.length >= 6) {
@@ -738,7 +750,13 @@ private fun CapabilityScreen(screen: AppScreen, state: ai.traceback.android.feat
             PrimaryAction("Save selected device protection settings", enabled = state.selectedDeviceId != null && !state.busy) { vm.saveProtectionPreferences() }
             if (!NotificationManagerCompat.from(hostActivity).areNotificationsEnabled()) {
                 SecondaryAction("Open notification settings") {
-                    hostActivity.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, hostActivity.packageName))
+                    val settingsIntent = if (Build.VERSION.SDK_INT >= 26) {
+                        Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, hostActivity.packageName)
+                    } else {
+                        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${hostActivity.packageName}".toUri())
+                    }
+                    hostActivity.startActivity(settingsIntent)
                 }
             }
             StatusCard("Last permitted observation", state.location ?: "No local observation is available in this session.")

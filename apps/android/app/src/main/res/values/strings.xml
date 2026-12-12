@@ -3,7 +3,7 @@
     <string name="app_name">TraceBack AI</string>
     <string name="nav_home">Home</string>
     <string name="nav_devices">Devices</string>
-    <string name="nav_recovery">Map</string>
+    <string name="nav_recovery">Recovery</string>
     <string name="nav_account">Settings</string>
     <string name="screen_splash">TraceBack AI</string>
     <string name="screen_onboarding">Welcome</string>

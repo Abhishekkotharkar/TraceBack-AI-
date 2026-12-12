@@ -44,6 +44,14 @@ Types and constraints below guide migrations; this is not executable SQL.
 | --- | --- | --- |
 | `trusted_contact_grants` | owner, contact account, rescue scope, invited/accepted/revoked status, expiry | Unique owner/contact pair; explicit recipient acceptance and owner revocation |
 | `emergency_rescue_shares` | owner, contact, device, contact grant, ownership epoch, encrypted snapshot, expiry and revocation | Recipient and owner isolation; readable only while grant/current epoch/expiry allow |
-| `protection_preferences` | owner, device, ownership epoch, separation/travel flags, battery threshold | Unique owner/device; resets across epoch change; safe-zone coordinates remain local-only |
+| `protection_preferences` | owner, device, ownership epoch, separation/travel flags, battery threshold | Unique owner/device; resets across epoch change; safe-zone geometry is stored separately under the current owner/epoch |
+
+## RIE Phase 5 geofencing tables
+
+| Table | Key fields | Constraints / purpose |
+| --- | --- | --- |
+| `safe_zones` | owner, device, ownership epoch, name, PostGIS center, radius, enabled and entry/exit preferences, last definite state/time | Up to 20 current-epoch owner zones per device; radius 100–50,000 m; GiST center index. Consent withdrawal disables zones and resets state. |
+| `geofence_alerts` | safe zone, source location row, owner/device/epoch, transition, distance, reported accuracy and observation/receipt times | Unique zone/location/transition; deletes with zone or source location; no coordinate field. |
+| `notifications.source_event_id` | nullable unique FK to geofence alert | Optional durable in-app notification idempotency within the same transaction; does not mean push delivery succeeded. |
 
 Composite constraints tie installation and epoch together. Sensitive text is encrypted or referenced through an access-controlled evidence store. See [relationships](RELATIONSHIPS.md), [indexing](INDEXING.md), and [migrations](MIGRATIONS.md).

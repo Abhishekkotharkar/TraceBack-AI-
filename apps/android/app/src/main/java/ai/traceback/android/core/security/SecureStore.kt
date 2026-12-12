@@ -1,6 +1,7 @@
 package ai.traceback.android.core.security
 
 import android.content.Context
+import android.annotation.SuppressLint
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -32,6 +33,9 @@ class SecureStore(context: Context) {
             }
         }
 
+    // Synchronous commit is intentional: losing a session/revocation write can
+    // leave encrypted credentials or queued authorization state out of sync.
+    @SuppressLint("ApplySharedPref", "UseKtx")
     @Synchronized fun put(name: String, value: String) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key) }
         val blob = cipher.iv + cipher.doFinal(value.toByteArray(Charsets.UTF_8))
@@ -46,6 +50,7 @@ class SecureStore(context: Context) {
         cipher.doFinal(blob.copyOfRange(12, blob.size)).toString(Charsets.UTF_8)
     }.getOrNull()
 
+    @SuppressLint("ApplySharedPref", "UseKtx")
     @Synchronized fun remove(name: String) { prefs.edit().remove(name).commit() }
 
     fun encryptPayload(value: String): String {
@@ -82,6 +87,11 @@ class SecureStore(context: Context) {
     fun deviceKeyAlias(deviceId: String): String? = get("device_${deviceId}_key_alias")
     fun saveDeviceOwnershipEpoch(deviceId: String, epoch: Int) { require(epoch > 0); put("device_${deviceId}_ownership_epoch", epoch.toString()) }
     fun deviceOwnershipEpoch(deviceId: String): Int? = get("device_${deviceId}_ownership_epoch")?.toIntOrNull()
+    fun setRemoteLostMode(deviceId: String, enabled: Boolean) { put("device_${deviceId}_remote_lost_mode", enabled.toString()) }
+    fun remoteLostModeEnabled(deviceId: String): Boolean = get("device_${deviceId}_remote_lost_mode") == "true"
+    fun setRemoteRingNotificationId(deviceId: String, notificationId: Int) { put("device_${deviceId}_remote_ring_notification", notificationId.toString()) }
+    fun remoteRingNotificationId(deviceId: String): Int? = get("device_${deviceId}_remote_ring_notification")?.toIntOrNull()
+    fun clearRemoteRingNotificationId(deviceId: String) { remove("device_${deviceId}_remote_ring_notification") }
     fun setLocationConsent(deviceId: String, granted: Boolean) { put("device_${deviceId}_location_consent", granted.toString()) }
     fun hasLocationConsent(deviceId: String): Boolean = get("device_${deviceId}_location_consent") == "true"
 

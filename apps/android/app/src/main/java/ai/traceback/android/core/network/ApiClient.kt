@@ -12,6 +12,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 
 data class ApiFailure(val status: Int, override val message: String) : IOException(message)
 data class ApiSession(val accessToken: String, val refreshToken: String, val userId: String, val profileComplete: Boolean, val phoneVerified: Boolean?)
@@ -72,7 +73,16 @@ class ApiClient(private val secureStore: SecureStore, baseUrl: String = BuildCon
     suspend fun revokeEmergencyRescue(rescueId: String): JSONObject = call("DELETE", "api/v1/emergency-rescues/$rescueId")
     suspend fun protectionHealth(deviceId: String): JSONObject = call("GET", "api/v1/devices/$deviceId/protection-health")
     suspend fun protectionPreferences(deviceId: String): JSONObject = call("GET", "api/v1/devices/$deviceId/protection-preferences")
-    suspend fun setLostMode(deviceId: String, enabled: Boolean): JSONObject = call("PUT", "api/v1/devices/$deviceId/lost-mode", JSONObject().put("enabled", enabled))
+    suspend fun setLostMode(deviceId: String, enabled: Boolean): JSONObject = call("PUT", "api/v1/devices/$deviceId/lost-mode", JSONObject().put("enabled", enabled).put("idempotency_key", UUID.randomUUID().toString()))
+    suspend fun pullRemoteCommands(installationId: String, proof: InstallationProof): JSONArray {
+        val response = call("POST", "api/v1/installations/$installationId/commands/pull", proof.json(), authenticated = false)
+        return response.optJSONArray("items") ?: JSONArray()
+    }
+    suspend fun acknowledgeRemoteCommand(commandId: String, installationId: String, proof: InstallationProof, status: String, failureCode: String? = null): JSONObject {
+        val body = proof.json().put("installation_id", installationId).put("status", status)
+        if (failureCode != null) body.put("failure_code", failureCode)
+        return call("POST", "api/v1/remote-commands/$commandId/ack", body, authenticated = false)
+    }
     suspend fun verifyMfa(code: String): JSONObject = call("POST", "api/v1/auth/mfa/totp/verify", JSONObject().put("code", code))
     suspend fun enrollMfa(): JSONObject = call("POST", "api/v1/auth/mfa/totp/enroll")
     suspend fun confirmMfa(code: String): JSONObject = call("POST", "api/v1/auth/mfa/totp/confirm", JSONObject().put("code", code))

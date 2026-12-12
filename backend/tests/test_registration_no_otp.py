@@ -7,7 +7,7 @@ import jwt
 import pytest
 from app.main import app
 from sqlalchemy import select, delete
-from app.db import SessionLocal
+from app.db import SessionLocal, engine
 from app.models import User, UserCredential, UserSession
 
 
@@ -87,3 +87,6 @@ async def test_real_password_signup_login_and_unverified_phone():
             async with SessionLocal() as db:
                 async with db.begin():
                     await db.execute(delete(User).where(User.id.in_([value for value in (uid, other_uid) if value])))
+        # Cleanup below the ASGI lifespan opens a new pool connection. Close it
+        # on this test's loop before the next async integration test starts.
+        await engine.dispose()

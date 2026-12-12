@@ -1,6 +1,7 @@
 package ai.traceback.android.core.battery
 
 import android.content.Context
+import androidx.core.content.edit
 
 object BatteryGuardianPreferences {
     private const val FILE = "battery_guardian_preferences"
@@ -12,16 +13,16 @@ object BatteryGuardianPreferences {
     fun threshold(context: Context): Int = prefs(context).getInt(THRESHOLD, 15).coerceIn(5, 50)
 
     fun configure(context: Context, enabled: Boolean, threshold: Int) {
-        prefs(context).edit()
-            .putBoolean(ENABLED, enabled)
-            .putInt(THRESHOLD, threshold.coerceIn(5, 50))
-            .apply()
+        prefs(context).edit {
+            putBoolean(ENABLED, enabled)
+            putInt(THRESHOLD, threshold.coerceIn(5, 50))
+        }
         if (!enabled) resetAlert(context)
     }
 
     fun wasAlerted(context: Context): Boolean = prefs(context).getBoolean(ALERTED, false)
-    fun markAlerted(context: Context) { prefs(context).edit().putBoolean(ALERTED, true).apply() }
-    fun resetAlert(context: Context) { prefs(context).edit().putBoolean(ALERTED, false).apply() }
+    fun markAlerted(context: Context) { prefs(context).edit { putBoolean(ALERTED, true) } }
+    fun resetAlert(context: Context) { prefs(context).edit { putBoolean(ALERTED, false) } }
 
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 }

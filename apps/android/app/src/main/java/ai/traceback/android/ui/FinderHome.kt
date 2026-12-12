@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.net.toUri
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
@@ -119,9 +120,9 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("My devices", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    IconButton(onClick = vm::loadDevices, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh devices", tint = colors.onSurfaceVariant)
+                    Text("This phone", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Surface(shape = RoundedCornerShape(50), color = colors.surfaceContainer) {
+                        Text("On this phone", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                     }
                 }
                 val locationError = state.locationSessionError ?: state.previewError
@@ -130,7 +131,7 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
                     Row {
                         TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text("Location settings") }
                         if (!hasLocationPermission) TextButton(onClick = { requestLocationPermissionIfNeeded(force = true) }) { Text("Allow location") }
-                        else TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}"))) }) { Text("App permissions") }
+                        else TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }) { Text("App permissions") }
                     }
                 }
                 if (state.locationSessionRunning) {
@@ -150,16 +151,22 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
                 if (state.devices.isEmpty()) {
                     Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(16.dp)) {
                         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.PhoneAndroid, null, tint = colors.primary, modifier = Modifier.size(28.dp))
+                            Icon(Icons.Default.Add, null, tint = colors.primary, modifier = Modifier.size(24.dp))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(state.hardware.optString("model", "This phone"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text("This phone · location shown on this device", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                Text("No registered devices", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text("Register a phone to enable owner recovery.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             }
                             TextButton(onClick = onDevices) { Text("Add") }
                         }
                     }
                 } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Your registered devices", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        IconButton(onClick = vm::loadDevices, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh devices", tint = colors.onSurfaceVariant)
+                        }
+                    }
                     state.devices.take(4).forEach { device ->
                         Surface(onClick = onDevices, shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
                             Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {

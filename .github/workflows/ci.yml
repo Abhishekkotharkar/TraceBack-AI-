@@ -1,0 +1,68 @@
+name: TraceBack CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm audit
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - run: npm run build
+        env:
+          TRACEBACK_WEB_ORIGIN: https://traceback.invalid
+          TRACEBACK_API_URL: https://api.traceback.invalid
+      - run: npm sbom --package-lock-only --sbom-format cyclonedx > web-sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-sbom
+          path: apps/web/web-sbom.cdx.json
+          if-no-files-found: error
+
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pip-audit
+      - run: python -m pip_audit -r backend/requirements.txt --format cyclonedx-json --output backend-sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-sbom
+          path: backend-sbom.cdx.json
+          if-no-files-found: error
+      - run: python scripts/test_backend.py
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - run: ./gradlew testDebugUnitTest lintDebug
+        working-directory: apps/android

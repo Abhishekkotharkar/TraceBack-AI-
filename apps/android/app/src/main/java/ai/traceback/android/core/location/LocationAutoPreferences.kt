@@ -1,6 +1,7 @@
 package ai.traceback.android.core.location
 
 import android.content.Context
+import androidx.core.content.edit
 
 /** Non-sensitive user controls for automatic, local-only location sessions. */
 object LocationAutoPreferences {
@@ -12,7 +13,7 @@ object LocationAutoPreferences {
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(AUTO_ENABLED, true)
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(AUTO_ENABLED, enabled).apply()
+        prefs(context).edit { putBoolean(AUTO_ENABLED, enabled) }
     }
 
     /** Returns true once per install, allowing the app to avoid repeating a denied OS prompt. */
@@ -23,7 +24,7 @@ object LocationAutoPreferences {
     private fun markFirst(context: Context, key: String): Boolean {
         val preferences = prefs(context)
         if (preferences.getBoolean(key, false)) return false
-        preferences.edit().putBoolean(key, true).apply()
+        preferences.edit { putBoolean(key, true) }
         return true
     }
 

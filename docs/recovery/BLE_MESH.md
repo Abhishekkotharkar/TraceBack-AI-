@@ -15,3 +15,5 @@ Android advertises/scans only with runtime permissions and supported BLE hardwar
 The current platform adapters only inspect authorization/radio state. There is no advertisement, scan, key-registration or sighting relay implementation. No physical-device latency, missed sightings or battery numbers are available. A device with Bluetooth off, power off, deleted app, reset, denied participation or no nearby finders cannot be located by this design.
 
 See [offline recovery](OFFLINE_RECOVERY.md), [rotating identifiers](ROTATING_IDENTIFIERS.md), [anti-stalking](../security/ANTI_STALKING.md), and [BLE tests](../testing/BLE_TESTS.md).
+
+The RIE Phase 8 research package is design-only: [platform feasibility](../recovery-intelligence/OFFLINE_FEASIBILITY.md), [threat model](../recovery-intelligence/OFFLINE_THREAT_MODEL.md), [prototype plan](../recovery-intelligence/OFFLINE_PROTOTYPE_PLAN.md), and [measurable test criteria](../recovery-intelligence/OFFLINE_TEST_CRITERIA.md). No production feature flag or BLE implementation was added.

@@ -29,3 +29,9 @@ def test_signature_canonicalization_is_stable_and_binds_identity_epoch_and_paylo
     assert location_signature_payload(a)!=location_signature_payload(report(ownership_epoch=3))
     assert location_signature_payload(a)!=location_signature_payload(report(latitude=18.6))
     assert location_signature_payload(a)!=location_signature_payload(report(battery_percent=18))
+
+def test_location_event_id_is_bound_to_signed_payload():
+    from app.location_security import location_signature_payload
+    first=report(event_id="a0000000-0000-4000-8000-000000000001")
+    second=report(event_id="a0000000-0000-4000-8000-000000000002")
+    assert location_signature_payload(first)!=location_signature_payload(second)

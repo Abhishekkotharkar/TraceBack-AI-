@@ -19,7 +19,7 @@ class OfflineEventQueue(context: Context, private val secureStore: SecureStore) 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
     @Synchronized fun enqueueLocation(deviceId: String, report: JSONObject, observedAt: Long): String {
-        val id = UUID.randomUUID().toString()
+        val id = report.optString("event_id").takeIf(String::isNotBlank) ?: UUID.randomUUID().toString()
         val payload = JSONObject(report.toString()).put("device_id", deviceId)
         val encrypted = secureStore.encryptPayload(payload.toString())
         writableDatabase.insertOrThrow("location_events", null, ContentValues().apply {

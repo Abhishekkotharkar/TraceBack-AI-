@@ -4,7 +4,7 @@ This is the authoritative repository instruction file for Codex and other engine
 
 ## Current boundary
 
-The user explicitly authorized Phase 13 Security, Integration, Testing and Release. Work only on Phase 13 in this task; do not deploy to production or publish apps without separate explicit approval. Phase 13 authorization does not close earlier phase limitations. Bluetooth background companion detection remains gated by physical-device and anti-stalking evidence. Do not claim guaranteed battery reporting, emergency dispatch, prevention of hardware shutdown/factory reset, or continuous background execution.
+The current authorization is to consolidate the TraceBack owner and administrator experience into one portal and refine the web and Android recovery UI using requirement TB-054. Keep development QA isolated to the exact loopback API rule below; do not publish QA-only surfaces in production. Make actual source/config/test changes where safe and verifiable; update `REQUIREMENTS.md` before product behavior changes, then update `STATUS.md` and `CHANGELOG.md` with evidence and blockers. Do not deploy to production or publish apps without separate explicit approval. Do not modify live infrastructure or data, or purchase services. Production remains NO-GO until the controls in [FINAL_AUDIT.md](docs/recovery-intelligence/FINAL_AUDIT.md) are verified. BLE remains research-only and gated by physical-device evidence and independent anti-stalking review. Do not claim guaranteed battery reporting, emergency dispatch, prevention of hardware shutdown/factory reset, or continuous background execution.
 
 ## Working rules
 

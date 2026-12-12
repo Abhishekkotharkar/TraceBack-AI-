@@ -11,16 +11,19 @@ export default function Landing() {
       <Link className="brand" href="/"><span className="brand-icon"><Icon.Shield size={19}/></span><span className="brand-name">TraceBack AI</span></Link>
       <div className="sim-chip" style={{width:"max-content"}}><span className="sim-dot"/>OWNER-AUTHORIZED RECOVERY</div>
       <h1>Find your phone.<br/><span>Know what was saved.</span></h1>
-      <p>Sign in from another device to check a registered phone’s last server-synced location, timestamp and accuracy. TraceBack cannot show a phone-only location or guarantee updates while a phone is offline.</p>
+      <p>Owners and administrators use this same TraceBack sign-in. Access is determined by the account role verified by the server.</p>
+      <p>Use one TraceBack sign-in for owner or administrator access. Owners can check a registered phone’s last server-synced location, timestamp and accuracy. A phone-only location is never shown remotely.</p>
       <div style={{display:"flex",gap:10,marginTop:18,flexWrap:"wrap"}}>
         <Link href="/login" className="button button-primary">Find my phone <Icon.ArrowRight size={15}/></Link>
         <Link href="/login?register=1" className="button">Create account</Link>
       </div>
       <div style={{display:"flex",gap:10,marginTop:12,flexWrap:"wrap"}}>
-        <Link href="/login?guest=1" className="text-link">Help a friend (guest sign-in)</Link>
+        <Link href="/login?guest=1" className="text-link">Helping someone else?</Link>
         <Link href="/found-phone" className="text-link">I found a phone</Link>
       </div>
-      <div style={{marginTop:"auto",paddingTop:36,fontSize:10,color:"#8795a6"}}>Local QA portal · No anonymous device tracking</div>
+      <div style={{marginTop:"auto",paddingTop:36,display:"flex",gap:18}}>
+        <Link href="/download">Download Android app</Link>
+      </div>
     </section>
     <section className="welcome-right" aria-label="Recovery steps">
       <div className="welcome-card" style={{maxWidth:430}}>

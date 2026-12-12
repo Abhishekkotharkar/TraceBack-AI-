@@ -47,6 +47,7 @@ This table mirrors the phase task IDs. Phase 01 is complete for design only; P01
 | P07-03 | Implement admin and retailer role surfaces with server authorization | [Phase 07](PHASE_07.md) |
 | P07-04 | Configure policy-compliant map provider and privacy controls | [Phase 07](PHASE_07.md) |
 | P07-05 | Add Playwright auth, authorization and input validation coverage | [Phase 07](PHASE_07.md) |
+| P07-06 | Integrate owner-authorized map and prevent production sample coordinates | [Phase 07](PHASE_07.md) |
 | P08-01 | Implement PostGIS location ingestion and owner-scoped history | [Phase 08](PHASE_08.md) |
 | P08-02 | Verify installation signature, active ownership epoch and consent | [Phase 08](PHASE_08.md) |
 | P08-03 | Add freshness, battery/connectivity telemetry and retention | [Phase 08](PHASE_08.md) |
@@ -82,6 +83,34 @@ This table mirrors the phase task IDs. Phase 01 is complete for design only; P01
 | P13-08 | Prepare rollback, monitoring and incident response requirements | [Phase 13](PHASE_13.md) |
 | P13-09 | Produce a feature-specific release readiness decision | [Phase 13](PHASE_13.md) |
 | P13-10 | Deploy or publish only after explicit authorization and all gates | [Phase 13](PHASE_13.md) |
+
+## Recovery Intelligence tasks
+
+| RIE-3-01 | Add owner-scoped retained location history, bounded cursor pagination, range filtering and deletion controls | [Recovery Intelligence plan](../recovery-intelligence/RECOVERY_PLAN.md) |
+| RIE-3-02 | Add history map, recorded-fix playback and retention controls; test auth, privacy and deletion | [Recovery Intelligence API](../recovery-intelligence/RECOVERY_API.md) |
+| RIE-4-01 | Add one-use WebSocket ticket, per-device owner subscription and repeated session/epoch/consent checks | [Recovery Intelligence plan](../recovery-intelligence/RECOVERY_PLAN.md) |
+| RIE-4-02 | Publish post-commit Redis hints, add signed stable report IDs and retry deduplication migration | [Recovery Intelligence API](../recovery-intelligence/RECOVERY_API.md) |
+| RIE-4-03 | Add web live marker refresh, reconnect backoff, offline status and anti-entropy polling | [Recovery Intelligence API](../recovery-intelligence/RECOVERY_API.md) |
+| RIE-4-04 | Run disposable PostGIS/Redis tests for consent/session/owner revocation, expiry, replay, reconnect and duplicate upload | [Recovery Intelligence plan](../recovery-intelligence/RECOVERY_PLAN.md) |
+| RIE-5-01 | Add owner/epoch safe-zone CRUD, consent-checked activation and revocation auto-pause | [Recovery Intelligence API](../recovery-intelligence/RECOVERY_API.md) |
+| RIE-5-02 | Evaluate fresh signed fixes with GPS uncertainty, monotonic state and idempotent in-app alerts | [Safe zones](../intelligence/SAFE_ZONES.md) |
+| RIE-5-03 | Add map center/radius selection and entry/exit preferences in owner web recovery | [Recovery UI](../recovery-intelligence/RECOVERY_UI.md) |
+| RIE-5-04 | Verify PostGIS distance, ownership denial, consent revocation, event retention and notification dedupe | [Recovery Intelligence plan](../recovery-intelligence/RECOVERY_PLAN.md) |
+| RIE-6-01 | Add owner-step-up command queue, idempotency, bounded expiry, immutable status events and ownership-epoch checks | [Remote recovery API](../recovery-intelligence/RECOVERY_API.md) |
+| RIE-6-02 | Add one-use P-256 installation pull/ack proofs, replay protection, consent-gated location completion and recovery completion | [Remote recovery API](../recovery-intelligence/RECOVERY_API.md) |
+| RIE-6-03 | Add optional FCM/APNs generic wake adapters and encrypted token registry; keep provider acceptance separate from command delivery | [Remote recovery API](../recovery-intelligence/RECOVERY_API.md) |
+| RIE-6-04 | Add owner web recovery controls/history and Android app-level execution for supported commands | [Recovery UI](../recovery-intelligence/RECOVERY_UI.md) |
+| RIE-6-05 | Verify auth, IDOR, signatures, replay, expiry, idempotency, consent, push privacy and execution acknowledgement with disposable PostgreSQL/Redis and physical Android tests | [Recovery Intelligence plan](../recovery-intelligence/RECOVERY_PLAN.md) |
+| RIE-7-01 | Add a deterministic, evidence-grounded assistant API with current owner/epoch, consent, installation, retention and rate-limit checks | [Recovery Intelligence API](../recovery-intelligence/RECOVERY_API.md) |
+| RIE-7-02 | Add an optional explicitly configured local Ollama intent classifier; never send device data or use an external provider | [AI architecture](../intelligence/AI_ARCHITECTURE.md) |
+| RIE-7-03 | Add owner recovery UI for grounded explanations and explicitly downloaded incident summary | [Recovery UI](../recovery-intelligence/RECOVERY_UI.md) |
+| RIE-7-04 | Verify privacy/authorization, disabled and unavailable Ollama fallback, truthful stale state and report export before release | [Recovery Intelligence plan](../recovery-intelligence/RECOVERY_PLAN.md) |
+
+| RIE-8-01 | Approve the BLE threat model, role/consent model, identifier routing and cryptographic/key-lifecycle protocol with independent security/privacy review | [Offline threat model](../recovery-intelligence/OFFLINE_THREAT_MODEL.md) |
+| RIE-8-02 | Run foreground BLE capability trials with synthetic identifiers on the approved physical-device matrix; retain packet captures and lifecycle evidence | [Offline prototype plan](../recovery-intelligence/OFFLINE_PROTOTYPE_PLAN.md) |
+| RIE-8-03 | Build a closed Android-only prototype only after protocol approval; measure latency, missed sightings, false reports, battery and opt-out behavior against approved criteria | [Offline test criteria](../recovery-intelligence/OFFLINE_TEST_CRITERIA.md) |
+| RIE-8-04 | Evaluate iOS advertiser/scanner and cross-platform background pairs independently; mark unsupported combinations unavailable | [Offline feasibility](../recovery-intelligence/OFFLINE_FEASIBILITY.md) |
+| RIE-8-05 | Complete anti-stalking alert, abuse-report, data-retention/deletion, store-policy and legal/privacy reviews before any limited-pilot decision | [Offline threat model](../recovery-intelligence/OFFLINE_THREAT_MODEL.md) |
 
 ## Deferred prior scope
 

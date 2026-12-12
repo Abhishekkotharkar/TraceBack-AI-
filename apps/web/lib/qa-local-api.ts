@@ -1,22 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getLocalQaApiBase } from "./qa-config";
 
 const ACCESS_COOKIE = "traceback_qa_access";
 const REFRESH_COOKIE = "traceback_qa_refresh";
 const GUEST_COOKIE = "traceback_qa_guest";
 const COOKIE_PATH = "/api/qa";
-
-function localQaBase(): URL | null {
-  if (process.env.NODE_ENV === "production") return null;
-  const configured = process.env.TRACEBACK_QA_API_URL;
-  if (!configured) return null;
-  try {
-    const url = new URL(configured);
-    if (url.protocol !== "http:" || !["localhost", "127.0.0.1"].includes(url.hostname) || url.port !== "8102" || url.pathname !== "/" || url.username || url.password || url.search || url.hash) return null;
-    return url;
-  } catch {
-    return null;
-  }
-}
 
 function sameOrigin(req: NextRequest) {
   const origin = req.headers.get("origin");
@@ -39,7 +27,7 @@ function setSessionCookies(response: NextResponse, access: string, refresh: stri
 
 export async function qaLogin(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "Cross-site request rejected." }, { status: 403 });
-  const base = localQaBase();
+  const base = getLocalQaApiBase();
   if (!base) return NextResponse.json({ error: "Local QA viewer is available only when TRACEBACK_QA_API_URL targets the loopback QA API on port 8102." }, { status: 503 });
   const body = await req.json().catch(() => null);
   if (!body || typeof body.email !== "string" || body.email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email) || typeof body.password !== "string" || body.password.length < 1 || body.password.length > 1024) {
@@ -69,7 +57,7 @@ export async function qaLogin(req: NextRequest) {
 
 export async function qaRegister(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "Cross-site request rejected." }, { status: 403 });
-  const base = localQaBase();
+  const base = getLocalQaApiBase();
   if (!base) return NextResponse.json({ error: "Registration is available only against the isolated loopback QA API." }, { status: 503 });
   const body = await req.json().catch(() => null);
   const name = typeof body?.name === "string" ? body.name.trim() : "";
@@ -112,14 +100,17 @@ async function refreshSession(base: URL, refresh: string) {
   return { access: data.access_token as string, refresh: data.refresh_token as string };
 }
 
-export async function qaAuthenticatedRequest(req: NextRequest, path: string) {
-  const base = localQaBase();
+export async function qaAuthenticatedRequest(req: NextRequest, path: string, body?: unknown) {
+  const base = getLocalQaApiBase();
   if (!base) return { response: NextResponse.json({ error: "Local QA API is not configured." }, { status: 503, headers: { "Cache-Control": "no-store" } }), rotated: null as { access: string; refresh: string } | null };
+  if (req.method !== "GET" && !sameOrigin(req)) return { response: NextResponse.json({ error: "Cross-site request rejected." }, { status: 403, headers: { "Cache-Control": "no-store" } }), rotated: null };
   const refresh = req.cookies.get(REFRESH_COOKIE)?.value;
   let access = req.cookies.get(ACCESS_COOKIE)?.value;
   if (!access) return { response: NextResponse.json({ error: "Sign in to the local QA viewer." }, { status: 401, headers: { "Cache-Control": "no-store" } }), rotated: null };
   const call = (token: string) => fetch(new URL(path, base), {
-    headers: { Authorization: `Bearer ${token}`, "X-Request-ID": crypto.randomUUID() },
+    method: req.method,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-Request-ID": crypto.randomUUID() },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     cache: "no-store",
     redirect: "manual",
     signal: AbortSignal.timeout(10000),
@@ -150,7 +141,7 @@ export async function qaAuthenticatedRequest(req: NextRequest, path: string) {
 
 export async function qaLogout(req: NextRequest) {
   if (!sameOrigin(req)) return NextResponse.json({ error: "Cross-site request rejected." }, { status: 403 });
-  const base = localQaBase();
+  const base = getLocalQaApiBase();
   let access = req.cookies.get(ACCESS_COOKIE)?.value;
   const refresh = req.cookies.get(REFRESH_COOKIE)?.value;
   try {

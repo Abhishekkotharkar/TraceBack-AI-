@@ -57,6 +57,8 @@ BLE and enterprise routes remain feature-disabled until their gates pass. See [s
 | --- | --- | --- | --- |
 | POST | `/api/v1/devices/{device_id}/locations` | Current owner session, active installation/key, epoch and location consent; signed report | Ingests PostGIS observation and battery/network telemetry; bounded time/ranges and rate limit |
 | GET | `/api/v1/devices/{device_id}/locations` | Current owner only | Returns retained history, source, accuracy, observed/received times and server freshness |
+| POST | `/api/v1/realtime/location-ticket` | Current owner, active consent and installation permission | Mints a single-use, 30-second maximum ticket bound to one device and current session |
+| WebSocket | `/api/v1/realtime/locations` | Ticket plus exact allowlisted browser Origin | Sends ready/heartbeat and location-available hints without coordinates; revalidates session, owner epoch and consent |
 | PUT | `/api/v1/devices/{device_id}/lost-mode` | Current owner only | Persists requested Lost Mode state; reports unacknowledged until device reconciliation exists |
 
 GPS ingest does not add remote ringing, push delivery, BLE sighting or emergency-dispatch capability.
@@ -115,10 +117,37 @@ API write/read rate limits use the configured Redis service and fail closed when
 | GET | `/api/v1/emergency-rescues/inbox` | Accepted contact | Lists shares while grant, owner epoch and expiry remain valid |
 | GET / DELETE | `/api/v1/emergency-rescues/{rescue_id}` | Recipient to read; original owner to revoke | Audited contact read or immediate revocation; transferred, revoked and expired shares are unavailable |
 | GET | `/api/v1/devices/{device_id}/protection-health` | Current owner and active epoch | Returns server-known consent, MFA, backup-code count and last sync; OS permission/restriction state is explicitly unknown absent client report |
-| GET / PUT | `/api/v1/devices/{device_id}/protection-preferences` | Current owner and active epoch | Stores travel/separation preference and battery threshold; safe-zone geometry is not uploaded and separation does not activate BLE |
+| GET / PUT | `/api/v1/devices/{device_id}/protection-preferences` | Current owner and active epoch | Stores travel/separation preference and battery threshold; safe-zone geometry uses the separate owner-scoped endpoints below |
 
 In-app notification rows are queued; push delivery and emergency dispatch are not configured. See [Emergency Rescue](../recovery/EMERGENCY_RESCUE.md), [authorization](../security/AUTHORIZATION.md), and TB-020/TB-026/TB-027/TB-047 in [requirements](../../REQUIREMENTS.md).
+
+## RIE Phase 5 geofencing
+
+| Method | Path | Access and behavior |
+| --- | --- | --- |
+| GET/POST | `/api/v1/devices/{device_id}/safe-zones` | Current owner and epoch. Create/list up to 20 zones; enabling requires active account location consent and a permitted active installation/key. |
+| PUT/DELETE | `/api/v1/devices/{device_id}/safe-zones/{zone_id}` | Current owner and epoch. Update center/radius, enable state and entry/exit in-app notification preferences. Disable/delete remain available after consent withdrawal. |
+| GET | `/api/v1/devices/{device_id}/geofence-alerts` | Current owner, epoch, consent, active installation permission and retained window; returns transitions without coordinates. |
+
+Centers use PostGIS geography; radii are 100–50,000 m. New signed reports older than the configured freshness threshold, more than 30 seconds future-dated, or with accuracy above 200 m do not trigger events. The accuracy circle must lie completely inside/outside the radius; overlapping uncertainty is ignored. First definite fix establishes baseline. Consent withdrawal disables zones and resets state in the same transaction; regrant does not re-enable zones. Transition and optional unique in-app notification are persisted atomically. Push delivery is not configured. See [RIE API](../recovery-intelligence/RECOVERY_API.md).
+
+## RIE Phase 7 recovery assistant
+
+| Method | Path | Access and behavior |
+| --- | --- | --- |
+| POST | `/api/v1/devices/{device_id}/recovery-assistant` | Normal authenticated current owner/epoch. Summarizes current retained server records only when location consent and an active installation permission grant are recorded. Applies 30-per-hour account/device/IP rate limits, audit and no-store. |
+
+Request includes a bounded natural-language question, optional local Ollama opt-in, and explicit incident-report request. The endpoint returns deterministic answer text, verified facts, uncertainty and recommendations. Ollama only classifies question intent if both request and server configuration opt in; no telemetry or location is sent. See [RIE API](../recovery-intelligence/RECOVERY_API.md) and TB-053.
 
 ## Email/password test registration
 
 `POST /api/v1/auth/register/email` accepts name, phone, email and password. Phone is stored as unverified contact data via migration 0007, never as a verified credential. `POST /api/v1/auth/login` authenticates email/password. Android Register and Log in now call these endpoints without OTP. Docker migration 0007 and a real account/database regression test passed on 2026-12-02. USB development uses loopback port 8001 through ADB reverse.
+
+
+## RIE Phase 2 location read contract (2026-12-08)
+
+`GET /api/v1/devices/{device_id}/locations` requires current ownership/epoch, current account location consent and an active owned installation with location permission. A non-owner/nonexistent device returns 404, malformed UUID returns 422, and absent/revoked consent or permission returns 403 with a structured code. Reads and uploads serialize with consent withdrawal. Location/telemetry queries filter retention and permitted installations; saved observations remain ordered by capture time so late uploads do not become the newest point. Phase 3 adds timezone-aware `start_at`/`end_at`, maximum page size 200 and keyset `cursor` pagination ordered by capture time and UUID.
+
+The response additionally reports `server_time`, `stale_after_seconds`, `connection_status: unknown`, telemetry `received_at`, owner `retention_days`, `history_window_start`, item IDs and `next_cursor`. `PUT /api/v1/devices/{device_id}/locations/retention` accepts 1, 3 or 7 days; reducing it purges older active location/telemetry rows for the owner's current devices. `DELETE /api/v1/devices/{device_id}/locations` deletes the selected current ownership epoch and remains available to its owner after location consent is withdrawn. Both routes are rate-limited and audited. A reported battery/network value is a timestamped snapshot; an upload does not establish current connectivity. Migration 0008 adds the preference and device/epoch/time B-tree index. See [RIE API](../recovery-intelligence/RECOVERY_API.md).
+
+Phase 4 adds `event_id` to signed location reports. Repeated delivery of the same installation/event ID and payload returns an accepted duplicate without creating duplicate location, telemetry, audit or pub/sub events; reuse with different payload returns 409. Legacy clients without an ID remain accepted and use a deterministic signature-derived retry identity. Migration 0009 backfills existing rows and adds a unique installation/event constraint. The ticket endpoint applies account, device and IP dimensions; the WebSocket never accepts a device ID from the client after ticket authentication. Ticket eligibility and active delivery require the current owner epoch, active session, account consent, active installation, active installation key and active location permission. History reads are bounded at 300 per account/device/IP per hour to accommodate best-effort realtime refreshes and polling. Set `TRACEBACK_WEBSOCKET_ALLOWED_ORIGINS` to exact browser origins. Web clients connect directly to the configured WSS URL; Nginx has a dedicated upgrade path. See [WebSocket events](WEBSOCKET_EVENTS.md).

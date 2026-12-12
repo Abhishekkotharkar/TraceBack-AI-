@@ -4,6 +4,7 @@ services:
     env_file: ../.env.database
     volumes:
       - traceback_postgres_data:/var/lib/postgresql/data
+      - ./postgres/init/10-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
     healthcheck:
       test: ["CMD-SHELL","pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
@@ -21,16 +22,27 @@ services:
       timeout: 3s
       retries: 15
     networks: [private]
+  migrate:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    env_file: ../.env.traceback
+    depends_on:
+      db: {condition: service_healthy}
+    command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
+    networks: [private]
   api:
     build:
       context: ..
       dockerfile: backend/Dockerfile
     env_file: ../.env.traceback
+    environment:
+      TRACEBACK_MIGRATION_DATABASE_URL: ""
     ports: ["127.0.0.1:8001:8000"]
     depends_on:
-      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
-    command: ["sh","-c","alembic -c alembic.ini upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     networks: [private, edge]
   nginx:
     image: nginx:stable-alpine

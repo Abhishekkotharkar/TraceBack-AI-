@@ -151,6 +151,20 @@ Phase 00 baseline, 2026-11-30. This inventory lists every Markdown file created.
 - [RISK_SCORING.md](intelligence/RISK_SCORING.md)
 - [FALSE_POSITIVES.md](intelligence/FALSE_POSITIVES.md)
 
+## recovery intelligence
+
+- [FINAL_AUDIT.md](recovery-intelligence/FINAL_AUDIT.md)
+- [RECOVERY_PLAN.md](recovery-intelligence/RECOVERY_PLAN.md)
+- [RECOVERY_RULES.md](recovery-intelligence/RECOVERY_RULES.md)
+- [RECOVERY_UI.md](recovery-intelligence/RECOVERY_UI.md)
+- [RECOVERY_API.md](recovery-intelligence/RECOVERY_API.md)
+- [OSIRIS_INTEGRATION.md](recovery-intelligence/OSIRIS_INTEGRATION.md)
+- [THIRD_PARTY_NOTICES.md](recovery-intelligence/THIRD_PARTY_NOTICES.md)
+- [OFFLINE_FEASIBILITY.md](recovery-intelligence/OFFLINE_FEASIBILITY.md)
+- [OFFLINE_THREAT_MODEL.md](recovery-intelligence/OFFLINE_THREAT_MODEL.md)
+- [OFFLINE_PROTOTYPE_PLAN.md](recovery-intelligence/OFFLINE_PROTOTYPE_PLAN.md)
+- [OFFLINE_TEST_CRITERIA.md](recovery-intelligence/OFFLINE_TEST_CRITERIA.md)
+
 ## compliance
 
 - [PRIVACY_POLICY_DRAFT.md](compliance/PRIVACY_POLICY_DRAFT.md)

@@ -4,7 +4,7 @@
 **Scope:** Security review, runnable verification, integration/deployment preparation, privacy and store-readiness review.
 **Authorization:** Review and local fixes are authorized. Production deployment and app publication are not.
 
-**Requirement coverage:** TB-032, TB-033, TB-035, TB-037, TB-038, TB-039, TB-040, TB-041. Acceptance definitions remain in [REQUIREMENTS.md](../../REQUIREMENTS.md).
+**Requirement coverage:** TB-032, TB-033, TB-035, TB-037, TB-038, TB-039, TB-040, TB-041, TB-054. Acceptance definitions remain in [REQUIREMENTS.md](../../REQUIREMENTS.md).
 
 Phase 13 does not close earlier phases. The [canonical requirements](../../REQUIREMENTS.md) remain the only normative feature/acceptance register. This phase records which existing requirements have evidence, which are blocked, and why.
 
@@ -14,7 +14,7 @@ Phase 13 does not close earlier phases. The [canonical requirements](../../REQUI
 | --- | --- | --- |
 | P13-01 | Review security controls and fix confirmed defects | Two auth/session defects and one audit-correlation defect fixed; independent review remains required |
 | P13-02 | Run backend, web and Android suites | 21 service-independent backend tests, web lint/build/5 E2E, Android debug build/4 JVM tests and 1 connected UI test passed; 4 DB integration tests blocked at Redis; iOS unavailable |
-| P13-03 | Review app, web, admin, retailer, notification, recovery, transfer and BLE integration | Gaps documented; external/provider functions remain unavailable |
+| P13-03 | Review app, web, admin, retailer, notification, recovery, transfer and BLE integration | Owner and administrator sign-in consolidated into one portal; map-first recovery UI updated on web/Android; 26 web E2E tests and 29 Android unit tests passed; physical UI/admin MFA and production deployment checks remain NOT RUN |
 | P13-04 | Prepare container, edge proxy and mobile release configuration | Non-root API container, Docker ignore, Compose config validation, optional TLS Nginx edge and Android HTTPS release-host guard added; runtime validation and signing remain open |
 | P13-05 | Review Indian privacy/telecom and store disclosures | Current official sources reviewed; legal counsel and provider/processor decisions remain required |
 | P13-06 | Performance, recovery, backup/restore and deletion exercises | Not run; no environment, data set or service endpoints available |

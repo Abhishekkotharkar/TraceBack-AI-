@@ -8,4 +8,6 @@ def location_signature_payload(body: LocationReport) -> bytes:
         format(body.accuracy_m, ".2f"), body.observed_at.isoformat(),
         str(body.battery_percent), str(body.charging), body.network_type,
     ]
+    if body.event_id is not None:
+        fields.append(str(body.event_id))
     return "|".join(fields).encode("utf-8")

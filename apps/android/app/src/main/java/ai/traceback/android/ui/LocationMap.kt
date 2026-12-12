@@ -3,9 +3,11 @@ package ai.traceback.android.ui
 import android.content.Context
 import android.os.Bundle
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +18,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -78,6 +88,33 @@ fun LocationMap(observations: List<LocationObservation>, modifier: Modifier = Mo
 
     Box(modifier.fillMaxWidth().then(if (height != null) Modifier.height(height) else Modifier.fillMaxSize())) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        Surface(
+            modifier = Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(12.dp),
+            shape = MaterialTheme.shapes.medium,
+            tonalElevation = 4.dp,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
+        ) {
+            Column {
+                IconButton(
+                    enabled = currentMap.value != null,
+                    onClick = { currentMap.value?.animateCamera(CameraUpdateFactory.zoomIn()) }
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Zoom in")
+                }
+                IconButton(
+                    enabled = currentMap.value != null,
+                    onClick = { currentMap.value?.animateCamera(CameraUpdateFactory.zoomOut()) }
+                ) {
+                    Icon(Icons.Default.Remove, contentDescription = "Zoom out")
+                }
+                IconButton(
+                    enabled = currentMap.value != null && observations.isNotEmpty(),
+                    onClick = { currentMap.value?.let { renderReports(it, observations) } }
+                ) {
+                    Icon(Icons.Default.MyLocation, contentDescription = "Center on location")
+                }
+            }
+        }
     }
 }
 

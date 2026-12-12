@@ -16,6 +16,8 @@ Test provider callback authentication, duplicate events, signed-body tampering, 
 
 WebSocket tests include origin, expiry, resource scope, reconnect, and revocation racing with delivery. See [security tests](SECURITY_TESTS.md), [API specification](../backend/API_SPECIFICATION.md), and TB-032/TB-044 in [requirements](../../REQUIREMENTS.md).
 
+RIE Phase 5 tests must cover safe-zone owner/epoch CRUD, radius bounds, consent and active installation/key gates, disabled/delete when consent is withdrawn, alert-history denial for non-owners, PostGIS meter distance, inside/outside transitions, uncertainty overlap, stale/future/out-of-order suppression, duplicate source report and notification idempotency, consent-driven pause, and cascade deletion with source-location retention. Durable in-app notification creation is not evidence of push delivery. See TB-051.
+
 
 ## Phase 08 location integration matrix
 

@@ -104,13 +104,26 @@ def test_transfer_imeis_and_retailer_check_are_owner_authorized():
         evidence_review = client.post(f"/api/v1/admin/ownership-evidence/{evidence.json()['evidence_id']}/review", headers=admin, json={"decision": "reviewed", "original_document_inspected": True, "review_reference": "CASE-2026-AB12345", "review_note": "Original receipt checked against presented purchase details."})
         assert evidence_review.status_code == 200 and evidence_review.json()["evidence_level"] == "document_reviewed"
 
-        # Lost status and open disputes prevent ownership transfer.
-        assert client.put(f"/api/v1/devices/{device_id}/lost-mode", headers=seller, json={"enabled": True}).status_code == 200
+        # A remote Lost Mode request is only queued. It must not mark the
+        # passport lost until the enrolled installation acknowledges it.
+        lost_request = client.put(f"/api/v1/devices/{device_id}/lost-mode", headers=seller, json={"enabled": True})
+        assert lost_request.status_code == 202, lost_request.text
+        assert lost_request.json()["status"] == "pending"
+        assert client.get(f"/api/v1/devices/{device_id}/passport", headers=seller).json()["status"] == "registered"
+        # An owner-reported lost-device case is independently authoritative
+        # and must still block a transfer immediately.
+        lost_case = client.post(f"/api/v1/devices/{device_id}/recovery-cases", headers=seller, json={"report_type": "lost", "summary": "Owner reports this handset missing for lifecycle test."})
+        assert lost_case.status_code == 201, lost_case.text
+        assert client.get(f"/api/v1/devices/{device_id}/passport", headers=seller).json()["status"] == "lost"
         _use_test_ip(client, f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.{secrets.randbelow(254)+1}")
         blocked = client.post(f"/api/v1/devices/{device_id}/transfers", headers=seller, json={"buyer_phone": buyer_phone, "method": "sale"})
         assert blocked.status_code == 409
         _use_test_ip(client, test_ip)
-        assert client.put(f"/api/v1/devices/{device_id}/lost-mode", headers=seller, json={"enabled": False}).status_code == 200
+        recovered = client.patch(f"/api/v1/recovery-cases/{lost_case.json()['case_id']}", headers=seller, json={"state": "recovered"})
+        assert recovered.status_code == 200, recovered.text
+        assert client.get(f"/api/v1/devices/{device_id}/passport", headers=seller).json()["status"] == "registered"
+        disable_request = client.put(f"/api/v1/devices/{device_id}/lost-mode", headers=seller, json={"enabled": False})
+        assert disable_request.status_code == 202 and disable_request.json()["status"] == "pending"
 
         invitation = client.post(f"/api/v1/devices/{device_id}/transfers", headers=seller, json={"buyer_phone": buyer_phone, "method": "sale"})
         assert invitation.status_code == 201, invitation.text
@@ -163,7 +176,11 @@ def test_transfer_imeis_and_retailer_check_are_owner_authorized():
         assert clear.status_code == 200 and clear.json()["match"] and clear.json()["status"] == "no_report_recorded"
         assert clear.json()["owner_identity_disclosed"] is False and clear.json()["clean_title_claimed"] is False
         assert client.post("/api/v1/retailer/device-checks", headers=retailer, json={"token": token.json()["token"], "imei": "490154203237518"}).status_code == 404
-        assert client.put(f"/api/v1/devices/{device_id}/lost-mode", headers=buyer, json={"enabled": True}).status_code == 200
+        buyer_lost_request = client.put(f"/api/v1/devices/{device_id}/lost-mode", headers=buyer, json={"enabled": True})
+        assert buyer_lost_request.status_code == 202 and buyer_lost_request.json()["status"] == "pending"
+        buyer_lost_case = client.post(f"/api/v1/devices/{device_id}/recovery-cases", headers=buyer, json={"report_type": "stolen", "summary": "Owner reports a theft concern for lifecycle test."})
+        assert buyer_lost_case.status_code == 201, buyer_lost_case.text
+        assert client.get(f"/api/v1/devices/{device_id}/passport", headers=buyer).json()["status"] == "lost"
         flagged_token = client.post(f"/api/v1/devices/{device_id}/retailer-verification-tokens", headers=buyer).json()["token"]
         flagged = client.post("/api/v1/retailer/device-checks", headers=retailer, json={"token": flagged_token, "imei": "490154203237518", "escalate": True})
         assert flagged.status_code == 200 and flagged.json()["status"] == "review_required" and flagged.json()["referral_id"]

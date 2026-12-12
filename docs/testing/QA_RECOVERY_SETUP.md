@@ -32,7 +32,9 @@ The Recover “Find my phone” button is a one-shot capture/upload on the curre
 
 ## Single local recovery portal
 
-The existing website provides one entry point at `/`: owner sign-in, local QA account registration, help-a-friend guest sign-in, and found-phone guidance. `/location` is the single owner recovery page; the old `/qa-location` URL redirects there. The owner page shows server-saved reports only, uses the API freshness flag for `Recent report`/`Last seen`, and says `Not synced` if the server has no report. It never shows phone-local or sample coordinates. Opening its OpenStreetMap link sends the selected coordinates to OpenStreetMap.
+**Portal update (2026-12-11):** owners and administrators now use the same TraceBack sign-in screen. The server-verified account role routes administrators to the protected same-origin `/admin` page; sensitive account counts still require fresh MFA. There is no QA badge or second QA website. Production middleware returns 404 for `/qa-location` and `/api/qa/*`; local QA access still requires `TRACEBACK_QA_API_URL` to be exactly loopback HTTP port 8102. The web recovery view is map-first with a compact selected-device panel; it displays only server-authorized reports, their observed time, accuracy and Last seen/Not synced state. Android Home labels its map as this phone’s on-device position and separates that from registered account devices. No production deployment or physical UI check is recorded by this change.
+
+The existing website provides one entry point at `/`: owner sign-in, local QA account registration, help-a-friend owner sign-in, and found-phone guidance. `/location` is the single owner recovery page; `/qa-location` is a legacy alias that redirects only in development and returns 404 in production. The owner page shows server-saved reports only, uses the API freshness flag for `Recent report`/`Last seen`, and says `Not synced` if the server has no report. It never shows phone-local or sample coordinates. MapLibre loads external tiles only after the user accepts the provider disclosure; tile indices reveal the viewed area, without sending account or device IDs.
 
 Email/password sign-in and registration use the ordinary FastAPI endpoints through isolated `/api/qa/*` server routes. Those routes are enabled only in Next development mode and only when the API target is loopback port 8102. QA access/refresh cookies are HttpOnly and distinct from the regular OTP web session. Local registration creates an unverified account; device enrollment remains blocked until the account meets the existing server phone-verification rule. Guest mode means the phone owner signs in on a borrowed browser; the refresh session expires after 30 minutes. An anonymous helper cannot list devices or read locations. The `I found a phone` page gives safe handoff guidance only; public QR/contact relay is not implemented in the backend.
 
@@ -45,3 +47,26 @@ npm run dev -- --hostname 127.0.0.1 --port 3001
 ```
 
 Open `http://127.0.0.1:3001/` for the portal, use **Find my phone**, and sign in with the same QA owner email/password used in the QA app. Registration and phone OTP options are also available; OTP delivery depends on the configured provider. The QA web session is separate from ordinary app sessions. Select the enrolled phone at `/location`, then refresh after the phone uploads a consented report. A successful page load or account sign-in does not prove phone enrollment or location sync; verify that a real authorized report appears.
+
+
+## RIE Phase 2 manual browser check
+
+Automated evidence: the disposable suite now passes 49 tests, including verified fixture enrollment, key proof, signed synthetic upload and an independent second owner login. Browser/BFF tests use synthetic fixtures. This is not physical handset evidence.
+
+With the existing isolated QA API running on loopback port 8102 and the QA handset pointing to that same API, run the website on loopback:
+
+```powershell
+cd apps/web
+$env:TRACEBACK_API_URL = "http://127.0.0.1:8102/"
+$env:TRACEBACK_QA_API_URL = "http://127.0.0.1:8102/"
+npm run dev -- --hostname 127.0.0.1 --port 3001
+```
+
+1. Use the existing approved QA owner on the handset; complete enrollment and consent using its ordinary flow. Do not clear the handset or switch its account without permission.
+2. Open `http://127.0.0.1:3001/location` in a separate laptop browser session. The local QA email/password flow uses QA cookies; the existing Phone OTP flow uses normal cookies and `/api/locations`. Use the same account in either case, not a newly registered unrelated account. Production requires a configured real OTP provider.
+3. Select the enrolled phone, upload a consented report and press Refresh. Compare actual capture/receipt timestamps and accuracy on both sessions. Only server-saved reports may appear; battery and network show their own observation time.
+4. Disconnect the handset's actual API connection. If USB reverse is active, Wi-Fi/mobile-data disablement alone is insufficient: remove its port reverse with `adb reverse --remove tcp:8102` (substitute the actual configured QA port). Wait past the API freshness threshold and refresh: the old report must say Last seen, with current connection unknown. Restore the same reverse mapping afterwards.
+5. Withdraw server location consent on the enrolled handset. Refresh the browser: expect access paused with no map or coordinates. Reconnect and confirm uploads are rejected. An offline OS permission toggle cannot be known by the server until reported.
+6. In a separate browser/API session as a different QA account, verify the device is absent and direct location requests return 404 with no location fields. Never use device ID, IMEI or phone number alone as authority.
+
+The browser checks every two visible minutes, on manual refresh and on returning/reconnecting. No instant push-based revocation or uninterrupted live tracking is claimed. Physical results remain NOT RUN for this RIE change.

@@ -1,6 +1,5 @@
 package ai.traceback.identity
 
-import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyPair
@@ -22,7 +21,6 @@ class DeviceIdentityKeyStore(private val secureStore: SecureStore) {
     private val store: KeyStore get() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     fun createInstallationKey(): String {
-        require(Build.VERSION.SDK_INT >= 23) { "Android Keystore EC signing is unavailable" }
         val alias = "traceback.installation.p256.${UUID.randomUUID()}"
         val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
         generator.initialize(

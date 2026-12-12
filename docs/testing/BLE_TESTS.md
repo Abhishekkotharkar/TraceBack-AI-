@@ -6,7 +6,7 @@ Test permission withdrawal, Bluetooth off, crowded radio environments, clock ske
 
 Review metadata linkability and unwanted-tracking mitigations with independent specialists. Simulators and a single foreground demo do not establish a deployable network.
 
-Phase 08 produces evidence and proposed thresholds; Phase 09 remains blocked until policy P12 is satisfied. See [rotating identifiers](../recovery/ROTATING_IDENTIFIERS.md), [anti-stalking](../security/ANTI_STALKING.md), and [requirements](../../REQUIREMENTS.md).
+RIE Phase 8 produces research evidence and proposed thresholds only. It is separate from master Phase 08 (online recovery). Any implementation/pilot remains blocked until the protocol, policy and independent anti-stalking reviews pass. Proposed measurement protocols and thresholds are in [RIE offline test criteria](../recovery-intelligence/OFFLINE_TEST_CRITERIA.md); they are not measured results or approval to ship. See [rotating identifiers](../recovery/ROTATING_IDENTIFIERS.md), [anti-stalking](../security/ANTI_STALKING.md), and [requirements](../../REQUIREMENTS.md).
 
 
 ## Phase 09 prototype gate

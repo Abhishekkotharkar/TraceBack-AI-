@@ -9,6 +9,8 @@
 *.key
 *.p12
 *.keystore
+*.jks
+/apps/web/public/downloads/*.apk
 **/node_modules/
 **/.next/
 **/.venv/
@@ -26,7 +28,10 @@ apps/ios/Config/*.local.xcconfig
 **/.DS_Store
 **/Thumbs.db
 /coverage/
-/artifacts/
+/artifacts/*
+!/artifacts/sbom/
+/artifacts/sbom/*
+!/artifacts/sbom/*.cdx.json
 
 apps/web/test-results/
 apps/web/playwright-report/
