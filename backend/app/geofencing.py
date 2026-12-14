@@ -69,7 +69,9 @@ async def evaluate_location_for_zones(
             continue
         distance_m = await db.scalar(
             select(func.ST_Distance(SafeZone.center, Location.point))
-            .where(SafeZone.id == zone.id, Location.id == location_id)
+            .select_from(SafeZone)
+            .join(Location, Location.id == location_id)
+            .where(SafeZone.id == zone.id)
         )
         if distance_m is None:
             continue

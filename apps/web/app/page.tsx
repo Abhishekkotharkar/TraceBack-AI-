@@ -16,6 +16,7 @@ export default function Landing() {
       <div style={{display:"flex",gap:10,marginTop:18,flexWrap:"wrap"}}>
         <Link href="/login" className="button button-primary">Find my phone <Icon.ArrowRight size={15}/></Link>
         <Link href="/login?register=1" className="button">Create account</Link>
+        <Link href="/demo" className="button">Try Live Demo</Link>
       </div>
       <div style={{display:"flex",gap:10,marginTop:12,flexWrap:"wrap"}}>
         <Link href="/login?guest=1" className="text-link">Helping someone else?</Link>

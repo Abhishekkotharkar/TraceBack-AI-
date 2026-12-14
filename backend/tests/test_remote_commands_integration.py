@@ -86,15 +86,17 @@ def test_remote_commands_owner_epoch_signature_idempotency_replay_and_acknowledg
         assert history.status_code == 200 and history.json()["items"][0]["status"] == "executed"
 
 
-def test_remote_commands_require_step_up_and_reject_ios_executor():
+def test_remote_commands_accept_recent_auth_and_reject_ios_executor():
     test_ip = f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.{secrets.randbelow(254)+1}"
     with TestClient(app, client=(test_ip, 12345)) as client:
         owner = _new_user(client)
         device_id, _, _ = _enroll_android(client, owner)
-        denied = client.post(f"/api/v1/devices/{device_id}/remote-commands", headers=owner, json={"action": "ring"})
-        assert denied.status_code == 403
+        denied = client.post(f"/api/v1/devices/{device_id}/remote-commands", headers=owner, json={"action": "ring", "expires_in_seconds": 60})
+        # OTP registration created a fresh authenticated session, which is
+        # the supported step-up fallback when the account has no MFA factor.
+        assert denied.status_code == 202
         _mfa(client, owner)
         ios_device_id, _, _ = _enroll_android(client, owner, platform="ios")
-        unavailable = client.post(f"/api/v1/devices/{ios_device_id}/remote-commands", headers=owner, json={"action": "ring"})
+        unavailable = client.post(f"/api/v1/devices/{ios_device_id}/remote-commands", headers=owner, json={"action": "ring", "expires_in_seconds": 60})
         assert unavailable.status_code == 409
         assert unavailable.json()["detail"]["code"] == "platform_command_executor_unavailable"

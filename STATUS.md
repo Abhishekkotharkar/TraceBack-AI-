@@ -1,5 +1,33 @@
 # Project status
 
+## Public staging outage during release preparation - 2026-12-13
+
+Deployment remains incomplete. The last successful SSH check reported web release `/srv/traceback-web/releases/20261213-1` and an active `traceback-web` service. An isolated candidate directory `20261213-2` was created and dependencies installed, but its Next.js build did not complete. No current-symlink switch, API rollout, database migration, or swap configuration was performed. The candidate is incomplete and must not be activated.
+
+At approximately 22:54 IST, SSH to the staging VM timed out during banner exchange and an HTTPS request to the public homepage timed out after 12 seconds without a response. Remote process termination is unverified: interrupting a local SSH client does not establish that the build stopped on the VM. Memory pressure is a suspected cause, not a confirmed diagnosis; server logs are unavailable while SSH is unreachable. The VM had 952 MiB RAM and no swap before the attempt. Recovery now requires the authorized operator's Oracle console; prepare subsequent Linux artifacts on the laptop's Docker engine rather than compiling on the website VM.
+
+**Competition demo:** local synthetic presentation evidence remains recorded below; public staging is currently unavailable from this workstation. **Production:** NO-GO. No phone recovery or database-control blocker is cleared by this deployment attempt.
+
+## Local portal, synthetic demo and connected-device QA - 2026-12-13
+
+Added a same-origin authentication gate for `/location` and a separate `/demo` preview using fictional devices/areas. Demo actions are local presentation state; no account/session, owner API, map provider or device command is involved. Requirement TB-054 and acceptance AT-054 were updated before the behavior change.
+
+Evidence: isolated PostgreSQL/PostGIS/Redis integration **76 passed** with migrations through head; web lint and TypeScript passed; optimized Next build passed (39/39 pages); Playwright **27/27 passed** for API/BFF authorization, owner UI, history, consent/offline handling, headers and demo isolation. Android QA APK build and lint passed. The QA-suffix app was temporarily installed on the connected CPH2691 to inspect onboarding/sign-in, then removed; only the existing public package remains. The phone had no network; no account, location permission, location upload or real command was used. See [phone and site QA audit](docs/testing/PHONE_AND_SITE_QA_AUDIT.md) and [final audit](docs/recovery-intelligence/FINAL_AUDIT.md).
+
+Read-only staging check: `/demo` returns 404, `/dashboard` redirects to `/login`, `/api/devices` returns 401, while anonymous `/location` currently returns a data-free shell (no device list or coordinates in HTML). The source guard is not deployed. Local standalone `/location` fails closed with 503 unless `TRACEBACK_WEB_ORIGIN` exactly matches the HTTPS host configuration.
+
+**Competition demo:** GO for local presentation with synthetic `/demo`; public staging is not updated. **Production:** NO-GO. OTP delivery, account enrollment and actual phone-to-web sync, physical remote ring/ack/offline replay, staging schema parity and release operations are not verified. No deployment or live data mutation occurred.
+
+## Physical phone spot-check - 2026-12-12
+
+On the USB-connected CPH2691 (Android 17/API 37), the installed TraceBack app version 0.6.1 launched to Home without an AndroidRuntime crash. With location services and foreground location permission already enabled, tapping “Show current location” rendered the phone's on-device fix, blue marker and accuracy circle on MapLibre. The displayed fix was local preview only; no location report was uploaded. The Devices screen displayed “No devices registered.” Background location permission is not granted. I did not sign in, enroll the phone, modify permissions, install an APK, or change app data. Remote owner-device retrieval, consented cloud reporting, and background behavior remain unverified.
+
+## Local Free OTP phone connection - 2026-12-12
+
+Connected the running local TraceBack API to the Free OTP Android app using a USB ADB forward at `host.docker.internal:18080`. The gateway API key was read from the phone's app-private settings and stored only in the ignored `.env.traceback`; the old key in the Free OTP backend `.env` did not match the phone key. `apps/web/.env.local` points the website to the local API. The Docker host alias is allowed over HTTP only in explicit development; production still requires HTTPS.
+
+Verification: the gateway accepted the phone app key from inside the API container. One OTP request through the website's same-origin endpoint returned 202 with no code in the response; Android SMS history recorded the sensitive message as `[Sensitive message hidden]` with state `SENT`. Delivery receipt was not confirmed. Provider tests passed 7/7; web lint, TypeScript and Playwright passed (26/26). After making migrations 0010/0011 safe when earlier metadata already created their tables and fixing geofence distance query joins, the full isolated backend suite passed **76/76** on a fresh disposable PostgreSQL/PostGIS/Redis stack (3 upstream deprecation warnings). The USB phone and ADB forwarding must remain connected for this local route. Production is NO-GO until the live website release and production HTTPS gateway/secrets are configured and verified; no live TraceBack/staging/production system was changed.
+
 ## TraceBack OTP gateway integration - 2026-12-12
 
 Added the `free_otp_gateway` server-side SMS provider to the existing TraceBack OTP challenge and phone-link flows. The website and Android clients continue using TraceBack's existing challenge/verify endpoints; no gateway key is included in either client. Provider acknowledgements are validated and sanitized, gateway requests are marked sensitive, and production gateway URLs require HTTPS. Loopback HTTP is allowed only in explicit development. Selecting any real provider disables development-code disclosure; incomplete or rejected delivery fails closed. Configuration fields are documented in `.env.example` and [deployment instructions](docs/devops/DEPLOYMENT.md).
@@ -319,3 +347,45 @@ The TraceBack web UI is reachable at `https://130.210.115.125/` from an external
 ## TraceBack domain - 2026-12-09
 
 The DNS name `tracebackai.praxoraa.dpdns.org` points to the staging VM and is serving the site over HTTPS: `https://tracebackai.praxoraa.dpdns.org/`. The hostname certificate was issued and external TLS verification passed; HTTP and direct-IP requests redirect to the domain. This remains a staging preview; the API/migration and OTP limitations above are unchanged. See [deployment record](docs/devops/DEPLOYMENT.md).
+
+## Public web release - 2026-12-13
+
+The updated TraceBack web portal is live at `https://tracebackai.praxoraa.dpdns.org/` on the existing public staging VM. The single sign-in supports email/password registration and login; account role remains server-derived. `/dashboard` and `/admin` now redirect to same-origin sign-in when anonymous. The QA page and QA API return 404 in the production web process. The download page serves signed Android 0.6.1, SHA-256 `e264f1881daa4e151b72e71fe026b723e1670679473e118254468c775ead63bc`.
+
+Verified from an external client: home/login/download HTTP 200; anonymous dashboard/admin 307 to `https://tracebackai.praxoraa.dpdns.org/login`; QA routes 404; unauthenticated security-status 401; API readiness 200. Browser automation confirmed registration fields and download link. Downloaded the published APK and matched its SHA-256; `apksigner` verified v2/v3 and the TraceBack AI Release certificate. Local verification: production Next build, lint, TypeScript, and web E2E 26/26 passed. Local site is running at `http://127.0.0.1:3000`.
+
+This remains public staging, not a production launch. API/database schema remains at migration `0007`; no database migration or production data was changed. SMS OTP delivery is not configured, so newly registered accounts have unverified phones and cannot enroll a recovery device until the authorized phone-verification flow is configured. Live phone-to-web location sync was not tested. Production readiness remains NO-GO.
+
+## Connected phone and staging-site QA - 2026-12-13
+
+Audited the USB-connected CPH2691 on Android 17/API 37, with TraceBack 0.6.1 installed. Home, Devices, Protect, Recover, and Settings rendered; no Android runtime crash was found in the inspected log. Home showed an on-device location preview with accuracy visualization and an explicit local-only/no-upload notice. Devices showed no registered devices, so authenticated cloud recovery and same-account phone-to-web sync remain blocked and unverified. No sign-in, device enrollment, permission/consent change, location upload, app-data reset, or reinstall was performed.
+
+Verified that a fresh public download at `/download/apk` and the handset-installed base APK have the same size (45,978,851 bytes) and SHA-256 (`e264f1881daa4e151b72e71fe026b723e1670679473e118254468c775ead63bc`). Web lint and TypeScript passed; Playwright passed 26/26; Android `testDebugUnitTest --rerun-tasks` passed. External root/download returned 200, anonymous dashboard/admin redirected to same-origin `/login`, readiness returned 200, and unauthenticated security-status returned 401.
+
+Found conflicting duplicate `X-Frame-Options` and `Referrer-Policy` values from the app and staging Nginx. Updated the staging vhost to align `DENY`, `no-referrer`, HSTS `includeSubDomains`, and `nosniff`, backed up at `/etc/nginx/sites-available/default.pre-phone-site-audit-20261213`; Nginx configuration test passed, service reload succeeded, and external checks confirmed consistent values. No source code, app artifact, database, or API data changed. Production remains NO-GO. See [phone and site QA audit](docs/testing/PHONE_AND_SITE_QA_AUDIT.md).
+
+## Staging route and physical recovery gate - 2026-12-13
+
+This audit reconfirms the workspace/staging mismatch without changing the website, database, or handset. Read-only HTTPS checks returned `/demo` 404, `/location` 200, `/download` 200, `/dashboard` 307 to same-origin `/login`, and unauthenticated `/api/devices` 401. The `/location` 200 is from the older deployed web artifact; no authenticated request or location data was made. Staging headers include CSP `frame-ancestors 'none'`, X-Frame-Options `DENY`, Referrer-Policy `no-referrer`, HSTS `includeSubDomains`, and `nosniff`.
+
+Source Alembic head is `0013_append_only_audit`; the last deployment record reports staging at `0007_unverified_contact_phone`, but no current staging DB revision query was made. No migration, backup, deploy, provider configuration, or production action occurred. A staging-only release checklist now defines immutable artifact, migration read-only gate, encrypted backup/restore evidence, smoke checks, and rollback conditions.
+
+ADB currently sees the CPH2691 handset on Android 17/API 37 with public TraceBack 0.6.1 installed. The local loopback QA API on port 8102 is not running. The phone and app were not modified; no account, location permission, location report, remote command, or queued event was used. OTP, verified enrollment, consented sync, history, ring acknowledgement, and offline replay remain physically **NOT VERIFIED**. Accordingly RIE 2.0 remains gated and has not been implemented. See [feature matrix](FEATURE_MATRIX.md), [staging release checklist](docs/devops/STAGING_RELEASE_CHECKLIST.md), and [phone/site QA audit](docs/testing/PHONE_AND_SITE_QA_AUDIT.md).
+
+Regression evidence for this follow-up: isolated backend **76/76 passed** with three upstream deprecation warnings; web TypeScript, targeted ESLint, optimized build (39/39 static pages), and E2E **27/27 passed**; Android `testDebugUnitTest lintQa assembleQa` succeeded; documentation validator passed with 205 Markdown files and 1,073 links. Full-repository web lint was stopped after prolonged no-output execution; lint on the changed web files passed. These tests do not verify live staging DB/provider configuration or physical recovery operations.
+
+## Isolated QA run and staging access review - 2026-12-13 (supersedes earlier device/API availability notes)
+
+Started local QA PostGIS, Redis, and API bound to `127.0.0.1:8102`; readiness returned 200 and unauthenticated device API returned 401. Alembic head was `0013_append_only_audit`. Backend integration: **76 passed**; web E2E: **27/27 passed**; Android forced `:app:testDebugUnitTest :app:lintQa :app:assembleQa`: **BUILD SUCCESSFUL**. Optimized Next build generated 39/39 static pages.
+
+On connected CPH2691 / Android 17, temporarily installed QA flavor beside public `ai.traceback.android` 0.6.1. A disposable account completed development phone linking and enrollment showed one device. History correctly required consent. Per user direction, only synthetic GPS was permitted: no handset coordinates were read or uploaded. The QA local-capture preview was force-stopped and the QA package uninstalled; public release app/data stayed untouched. Physical sync, ring acknowledgement, and offline replay remain **NOT VERIFIED**.
+
+Read-only staging probes show `/demo` 404, anonymous `/location` 200 (stale deployment), `/download` 200, and unauthenticated `/api/devices` 401 with strict headers. Current host resolves to `130.210.115.125`; SSH with the available identity is rejected. The older reachable VM is a different host. Current staging database revision, privileges, backup/restore status, and rollback target are **UNVERIFIED**. No stage or production writes/deployment occurred. Production remains **NO-GO**.
+
+Local Next dev server is running at `http://localhost:3100`; verified `/demo` 200, `/location` and `/dashboard` 307 to `/login`, `/api/devices` 401, and QA readiness 200. Prepared a local standalone web archive (2,319 ZIP entries, no `.env*` files), marked read-only: `C:\Users\ABHISH~1\AppData\Local\Temp\traceback-web-staging-20261213-3e4ccf4b3dc044a198fca52a1d2739fb.zip`, SHA-256 `b27fa20b9a5e413710364c129884b3ef3f8c63fbefaeafdd8508d7f59e9ec6b9`. Manifest records branch `dev`, commit `6e6c75d9f29ff63cdfab08b46c8b135ed49f09da`, and modified working tree. This is a local review artifact, not a deployment or staging backup/rollback proof.
+
+## `/location` access guard follow-up - 2026-12-13
+
+Added a server-component guard to the owner location route: without the `traceback_access` cookie it redirects to `/login` before rendering the recovery viewer, in addition to the existing middleware guard. Updated TB-054 to require this defense in depth. Focused Playwright check passed (1/1), ESLint on the route passed, and documentation validator passed (205 Markdown files, 1,075 links). The public staging route still returns 200 because it is serving a stale deployment; current staging access is still unavailable and no remote change was made. This local source fix is not live until an approved, verified staging rollout.
+
+Fresh production build succeeded (39/39 static pages). Built standalone server smoke test with canonical public Host and HTTPS forwarded header returned `/location` and `/dashboard` 307 to `https://tracebackai.praxoraa.dpdns.org/login`; `/api/devices` returned 401. Prepared local archive (2,272 files/entries, no `.env*` files), SHA-256 `21a6393879562f8958b39068931a5ebed153e1b93bed5cd97a6cfa2ae5620cbc`, at `%TEMP%\traceback-live-hotfix-7280c7965f0f4f7b86dda5f6a24cbfeb\traceback-location-hotfix-fast.zip`. Both the known deployment key and laptop default SSH key were rejected by current host with `Permission denied (publickey)`. No live deploy, backup, or rollback operation occurred.

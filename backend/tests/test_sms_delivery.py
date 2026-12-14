@@ -99,3 +99,11 @@ def test_loopback_http_gateway_is_allowed_only_for_explicit_development(monkeypa
     assert sms_delivery.gateway_url() == "http://127.0.0.1:8080"
     monkeypatch.setattr(settings, "environment", "production")
     assert sms_delivery.gateway_url() is None
+
+
+def test_docker_host_gateway_alias_is_development_only(monkeypatch):
+    monkeypatch.setattr(settings, "sms_gateway_url", "http://host.docker.internal:18080")
+    monkeypatch.setattr(settings, "environment", "development")
+    assert sms_delivery.gateway_url() == "http://host.docker.internal:18080"
+    monkeypatch.setattr(settings, "environment", "production")
+    assert sms_delivery.gateway_url() is None

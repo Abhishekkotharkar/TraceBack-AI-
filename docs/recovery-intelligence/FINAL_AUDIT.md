@@ -1,6 +1,8 @@
 # Recovery Intelligence Engine — Final Security and Production Audit
 
 **Audit date:** 2026-12-11
+
+**Availability addendum - 2026-12-13, approximately 22:54 IST:** Public staging is unreachable from this workstation: SSH banner exchange times out and HTTPS homepage probing received no response within 12 seconds. A web build in isolated candidate `20261213-2` did not complete; no release activation or database migration occurred. Last successful server check reported current release `20261213-1` and active web service. Remote build termination and the outage cause are unverified; the earlier 952 MiB/no-swap observation suggests memory pressure but is not diagnostic evidence. Operator console recovery and a verified Linux artifact built outside the website VM are required before continuing. Public demo availability is blocked and production remains NO-GO. Prior dated test results below do not establish current service availability.
 **Decision:** **NO-GO for production**
 **Scope:** Existing Recovery Intelligence Engine source and local checks, plus read-only unauthenticated HTTP checks against `https://tracebackai.praxoraa.dpdns.org` on 2026-12-10. No credentials, authenticated account data, customer location data, deployment, or server configuration change was used.
 
@@ -193,3 +195,79 @@ The web Recover screen is now a responsive map-first view with a selected-device
 The first full E2E pass had three failures because old tests expected raw coordinates from the previous summary layout. The selected-device panel was updated to show the server-reported coordinates, observation time and accuracy; the three affected cases then passed, and the subsequent full E2E run passed 26/26.
 
 The production verdict remains **NO-GO**. This source-only UI and portal consolidation does not clear the earlier deployment, database/backup, provider, audit-log, monitoring, rollback, release-signing, and physical-device blockers. No app was installed, site deployed, or production data accessed.
+
+## Verification update - 2026-12-12
+
+This update supersedes the earlier statement that the isolated backend integration runner was blocked. It records local-only source fixes and a fresh disposable integration run; it does not verify or change the live Oracle VM database or deployed website.
+
+- Fixed Alembic revisions `0010_owner_geofencing` and `0011_remote_recovery_commands` so they tolerate tables/columns already created by the initial metadata migration while validating required columns and ensuring indexes. This resolves the duplicate-table migration failure on a fresh disposable database.
+- Fixed the geofence distance query to explicitly join the location row, removing SQLAlchemy's cartesian-product warning that was treated as an error by the test configuration.
+- Corrected test expectations for geofence idempotent replay (HTTP 201) and the documented sensitive-command step-up fallback: an OTP-created session counts as recent authentication when no MFA factor exists; platform-unavailable iOS command execution remains rejected.
+- `python scripts/test_backend.py`: **PASS, 76 passed, 0 failed** in 42.24 seconds against an isolated disposable PostgreSQL/PostGIS and Redis stack. Three third-party deprecation warnings remain (OpenTelemetry logging API, Starlette/httpx TestClient, AnyIO BlockingPortal). The runner removed its disposable containers/network after completion.
+- Web verification: `npm.cmd run lint` **PASS**; `npx.cmd tsc --noEmit` **PASS**; `npm.cmd run test:e2e` **PASS, 26/26**. The browser tests cover protected same-origin redirects, anonymous admin denial, server-derived admin navigation, required security headers, and authenticated/consent-controlled owner recovery states. These are local tests with synthetic API responses and do not verify the public deployment.
+- `python scripts/verify_docs.py`: **PASS**, 202 Markdown files, 1,054 relative links, 54 requirements and 54 planned acceptance cases; the validator ran zero product tests. `git diff --check`: **PASS** (Git reports line-ending conversion warnings only).
+- Physical device spot-check: ADB found CPH2691 (Android 17/API 37) with installed `ai.traceback.android` version 0.6.1. The app launched and remained foregrounded without AndroidRuntime errors. With previously granted foreground location permission, “Show current location” rendered an on-device map marker and accuracy circle. The `My devices` screen showed no registered devices; background location permission was denied. No sign-in, enrollment, permission change, APK install, or app-data mutation occurred; no location report was uploaded. Remote owner-device retrieval and background behavior remain unverified.
+- No production/live database credentials were used; no migration was applied to Oracle or production; no deployment was performed. A fresh read-only `curl.exe` probe at 2026-12-12 17:21 UTC confirms `/dashboard` returns `307 Location: https://localhost:3000/login`, unauthenticated `/admin` returns `200 OK` with a prerendered response, and `/health/ready` returns `200`. This confirms the stale live deployment remains vulnerable to the redirect/admin exposure; the healthy endpoint alone does not establish release readiness. Repository source contains the same-origin redirect and admin-route protections, but they require an authorized release to reach the live site.
+
+Production remains **NO-GO** until the stale web artifact is deployed through the approved release process and live migration, secret, backup/restore, provider, audit sink, monitoring, rollback, and device-release controls are verified. This test pass establishes local backend integration only.
+
+## Public staging website release - 2026-12-13
+
+This records a web-only release to the existing public staging domain, not a production activation. The current release is `/srv/traceback-web/releases/20261213-1`; previous web artifact `/srv/traceback-web/releases/20261209-1` and environment backup `/etc/traceback-web.env.pre-web-20261213.bak` are retained. API, Nginx, database and migrations were not modified.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Production web build | **PASS** | Next.js standalone production build. |
+| Lint and TypeScript | **PASS** | `npm run lint`; `npx tsc --noEmit`. |
+| Web E2E | **PASS** | 26/26 local Playwright cases. |
+| Public sign-in and account UI | **PASS** | Browser check found email, name, phone and password registration fields on `/login?register=1`; no account was submitted. |
+| Protected routes | **PASS** | Public `/dashboard` and `/admin` return 307 to same-origin `/login`. |
+| QA isolation | **PASS** | `/qa-location` and `/api/qa/login` return 404. |
+| APK download | **PASS** | Public `/download` exposes signed 0.6.1; downloaded bytes match SHA-256 `e264f1881daa4e151b72e71fe026b723e1670679473e118254468c775ead63bc`; apksigner v2/v3 verification passed. |
+| API checks | **PASS (limited)** | `/health/ready` 200; unauthenticated `/api/v1/auth/security-status` 401. This does not prove account creation or owner location flows. |
+| Production readiness | **NO-GO** | Staging DB remains at migration 0007; SMS OTP provider delivery, live account enrollment/location flow, backup/restore, audit sink, monitoring, and full release controls remain outstanding. |
+
+No production database, migration, real account, device, or location data was accessed. The public site remains staging and must not be represented as production-ready. The APK is a public staging build targeting the current TraceBack HTTPS domain; this deployment did not test sign-in, device enrollment, OTP delivery or location reporting on that APK.
+
+## Current source and local QA reconciliation - 2026-12-13
+
+This section supersedes older statements about the current **workspace source and local disposable test results only**. It does not claim that the public staging deployment or database changed.
+
+- Added `/location` to the anonymous protected-route gate. The local route redirects to same-origin `/login`; the authenticated owner page continues using the owner-authorized BFF. Playwright UI fixtures use a synthetic session cookie only.
+- Added `/demo` as a synthetic-only preview. It makes no API requests, uses no account/session, uses no coordinates or map tiles, and the ring preview does not contact a device. Web E2E: **27/27 passed**, including BFF session/owner checks, anonymous owner/admin denial, history, consent withdrawal, offline UI, security headers and demo isolation.
+- Web `npm run lint`, `npx tsc --noEmit`, and optimized `npm run build` passed. The build generated 39/39 static pages and included `/demo`.
+- `python scripts/test_backend.py`: **76/76 passed** against a fresh disposable PostgreSQL/PostGIS and Redis stack; current Alembic revisions were applied through head in that test database. No staging/production migration was run.
+- Android `assembleQa lintQa` passed. The QA APK verified with APK Signature Scheme v2. It was temporarily installed on the connected handset to check startup/onboarding/sign-in, then removed. No real location permission was requested.
+- The handset reported no active network. OTP delivery/account creation, phone enrollment, actual phone-to-web location synchronization, physical history, remote ring execution/acknowledgement and offline queue replay remain **NOT VERIFIED on device**. Mock provider tests and backend integration are not evidence of external provider delivery or physical end-to-end behavior.
+- Source changes and the demo have **not** been deployed to staging or production. Previous staging release evidence is historical and does not establish that the current workspace is live.
+- Read-only staging checks on 2026-12-13 found `/` and `/download` return 200, `/dashboard` returns 307 to same-origin `/login`, `/demo` and QA endpoints return 404, and `/api/devices` returns 401 without a session. Deployed `/location` still returns 200 for an anonymous GET, but the returned HTML had no registered-device heading or coordinate fields. The workspace middleware now gates this route; this fix has not been deployed. No owner session/device ID was used and no staging configuration was changed.
+- Local standalone production smoke check returned 200 for `/demo` and 404 for QA routes. `/location` returned 503 without a trusted forwarded-HTTPS context and redirected with 307 when the trusted HTTPS proxy headers were supplied. Set the exact `TRACEBACK_WEB_ORIGIN` and preserve forwarded HTTPS in the release environment.
+
+### Separate release verdicts
+
+- **Competition demo:** **GO for local presentation** with the optimized build; the demo is synthetic and isolated from owner APIs. The current staging URL returns 404 for `/demo`; publishing it there requires a separately authorized release.
+- **Production readiness:** **NO-GO.** Live provider setup, physical owner enrollment and consented synchronization, real device command acknowledgement, deployed schema parity, secret/backup/restore controls, monitoring, tamper-resistant audit export and rollback drills remain open. No production deployment or data change occurred.
+
+## Follow-up gate review - 2026-12-13
+
+The requested RIE 2.0 implementation gate is not met: physical OTP/account creation, verified device enrollment, consented phone-to-server-to-web location synchronization, location history, remote ring acknowledgement and offline replay have not passed end-to-end on an enrolled test device. The connected CPH2691 / Android 17 / API 37 has only the public 0.6.1 package. The loopback-only QA API at `127.0.0.1:8102` is not running. No registration, permission prompt, location capture, app reinstall or remote command was performed. RIE 2.0 was therefore not started; any future scoring must first have a requirement and review for explainability, insufficient evidence, false positives, privacy and non-accusatory language.
+
+Read-only staging checks on 2026-12-13: `/demo` 404, `/location` 200, `/download` 200, anonymous `/dashboard` 307 to the same-origin `/login`, and `/api/devices` 401 without authentication. `/location` was fetched anonymously only; no owner data was queried. Security headers include `frame-ancestors 'none'`, `DENY`, `no-referrer`, HSTS `includeSubDomains`, and `nosniff`. The workspace contains uncommitted route and demo changes; they are not live. The latest deployment record reports staging database revision 0007; this revision was not queried in this follow-up. Source head is 0013. The discrepancy must be checked read-only on staging before scheduling any API/schema release. No staging or production write/migration/deployment was made.
+
+See [staging checklist](../devops/STAGING_RELEASE_CHECKLIST.md), [feature matrix](../../FEATURE_MATRIX.md), and [phone/site QA audit](../testing/PHONE_AND_SITE_QA_AUDIT.md). Production remains **NO-GO**.
+
+Regression checks in this follow-up: disposable PostgreSQL/PostGIS/Redis backend suite **76 passed** (three third-party deprecation warnings); web TypeScript, targeted ESLint, optimized build including `/demo` and `/location` (39/39 static pages), and Playwright **27 passed**; Android `testDebugUnitTest lintQa assembleQa` succeeded; docs validator passed (205 Markdown files, 1,073 relative links). The broad `npm run lint` did not complete and was interrupted after prolonged no-output execution; scoped lint over changed web files passed. None of these checks verifies external OTP delivery, production provider secrets, live database grants/backup controls, or device-to-server recovery flows. The physical handset was not modified.
+
+## Evidence correction - isolated phone/QA follow-up - 2026-12-13
+
+The local QA API/PostGIS/Redis stack was started in this follow-up; the preceding statement that QA was stopped and the physical handset was untouched is superseded. Readiness returned 200, unauthenticated device API 401, disposable DB head `0013_append_only_audit`, and backend integration passed **76 tests**. The user explicitly selected synthetic GPS only. A disposable QA account completed development phone linking and enrolled the connected CPH2691 test device. History required consent and had no report for that account. No physical coordinates were read or uploaded. The QA package was force-stopped and uninstalled; public app remained intact.
+
+Web E2E passed **27/27**; Android forced unit tests, QA lint and QA assembly succeeded; optimized Next build generated **39/39** static pages. Broad web lint is unverified. Physical ring acknowledgement and offline replay remain unverified. Staging returns `/demo` 404 and anonymous `/location` 200. SSH to current host `130.210.115.125` was denied, so live DB revision, grants, backup/restore, and rollback are unverified. No staging or production mutation/deployment occurred.
+
+Verdicts: **competition demo GO only for local synthetic presentation**; staging demo not deployed. **Production NO-GO.** RIE 2.0 and end-to-end phone-to-web claims remain blocked by unverified owner-consented synthetic report, physical command acknowledgement/offline replay, provider configuration, and current staging access controls. See [phone/site QA evidence](../testing/PHONE_AND_SITE_QA_AUDIT.md) and [staging release checklist](../devops/STAGING_RELEASE_CHECKLIST.md).
+
+The local viewer remains available at `http://localhost:3100`; live route probes returned demo 200, protected routes 307 to login, unauthenticated devices API 401, QA readiness 200. A standalone web archive (2,319 entries; no environment files) was locally hashed to `b27fa20b9a5e413710364c129884b3ef3f8c63fbefaeafdd8508d7f59e9ec6b9`; it was built from a modified `dev` working tree and is explicitly **not an approved release/deployment artifact**. No current staging backup was made or verified.
+
+Added a route-level server guard to `/location` in addition to middleware, redirecting before owner viewer rendering when the access cookie is absent. Focused Playwright coverage passed 1/1 and targeted ESLint passed. Staging still returns 200 because the source fix is not live; current staging SSH access was denied. No remote modification occurred. This finding remains open until an authorized staging release passes anonymous-route and content checks.
+
+Fresh production standalone build passed. Production-mode local checks using canonical host/proxy headers verified `/location` and `/dashboard` 307 to public login and unauthenticated devices API 401. Review archive SHA-256 `21a6393879562f8958b39068931a5ebed153e1b93bed5cd97a6cfa2ae5620cbc` (2,272 entries, no environment files). Both available SSH identities were rejected. No live deployment, verified backup, or rollback occurred; the live finding remains open.

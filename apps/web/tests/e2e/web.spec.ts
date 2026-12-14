@@ -14,6 +14,25 @@ test("one recovery portal offers owner sign-in and registration", async ({ page 
   await expect(page.getByLabel("Mobile number")).toBeVisible();
 });
 
+test("public demo is isolated, clearly synthetic, and uses no account or API", async ({ page, context }) => {
+  const apiRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/")) apiRequests.push(request.url());
+  });
+  await page.goto("/demo");
+  await expect(page.getByRole("heading", { name: "Recovery, with clarity." })).toBeVisible();
+  await expect(page.getByText(/synthetic demo.*no account required/i)).toBeVisible();
+  await expect(page.getByText(/fictional/i).first()).toBeVisible();
+  await expect(page.getByText("Illustrative location · no coordinates")).toBeVisible();
+  await expect(page.getByRole("button").filter({ hasText: "Demo tablet" })).toBeVisible();
+  await page.getByRole("button", { name: "Preview ring command" }).click();
+  await expect(page.getByRole("status")).toHaveText("Demo only. No device was contacted.");
+  await page.getByRole("button").filter({ hasText: "Demo tablet" }).click();
+  await expect(page.getByRole("heading", { name: "Demo tablet" })).toBeVisible();
+  expect(apiRequests).toEqual([]);
+  expect((await context.cookies()).some((cookie) => cookie.name === "traceback_access")).toBe(false);
+});
+
 test("guest recovery still requires the phone owner to authenticate", async ({ page }) => {
   await page.goto("/login?guest=1");
   await expect(page.getByRole("heading", { name: /help a friend recover their phone/i })).toBeVisible();
@@ -28,9 +47,12 @@ test("found-phone guidance does not expose owner data", async ({ page }) => {
 });
 
 test("single location portal requires owner authentication before showing devices", async ({ page }) => {
+  const response = await page.request.get("/location", { maxRedirects: 0 });
+  expect(response.status()).toBe(307);
+  expect(new URL(response.headers().location, response.url()).pathname).toBe("/login");
   await page.goto("/location");
+  await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: /find your phone/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible({ timeout: 15000 });
   await expect(page.getByText("Registered devices")).toHaveCount(0);
 });
 
@@ -43,6 +65,7 @@ test("owner map asks before loading tiles and renders only the mocked API report
     await route.fulfill({ json: { version: 8, name: "test style", sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#eaf0f1" } }] } });
   });
 
+  await setSyntheticOwnerSession(page);
   await page.goto("/location");
   await expect(page.getByRole("heading", { name: "Find your phone", exact: true })).toBeVisible();
   await expect(page.getByText("Last seen", { exact: true })).toBeVisible();
@@ -62,6 +85,7 @@ test("owner map asks before loading tiles and renders only the mocked API report
 test("owner with no server report sees Not synced and no map marker", async ({ page }) => {
   await page.route("**/api/devices", (route) => route.fulfill({ json: [{ id: "5d9e9c92-a5cb-4b9c-b20f-45e305770ef2", label: "QA test phone", platform: "android" }] }));
   await page.route("**/api/locations?*", (route) => route.fulfill({ json: { items: [], latest_telemetry: null, retention_days: 7 } }));
+  await setSyntheticOwnerSession(page);
   await page.goto("/location");
   await expect(page.getByText("Not synced")).toBeVisible();
   await expect(page.getByRole("button", { name: "Load map tiles" })).toHaveCount(0);
@@ -78,6 +102,11 @@ test("protected owner route redirects unauthenticated visitors", async ({ page }
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/retailer");
   await expect(page).toHaveURL(/\/login$/);
+  const locationResponse = await page.request.get("/location", { maxRedirects: 0 });
+  expect(locationResponse.status()).toBe(307);
+  const locationDestination = new URL(locationResponse.headers().location, locationResponse.url());
+  expect(locationDestination.origin).toBe(new URL(locationResponse.url()).origin);
+  expect(locationDestination.pathname).toBe("/login");
 });
 
 test("admin entry uses the same login and exposes no anonymous admin data", async ({ request, page }) => {
@@ -148,6 +177,10 @@ test("OTP verify rejects malformed challenges", async ({ request }) => {
 const ownerDevice = { id: "5d9e9c92-a5cb-4b9c-b20f-45e305770ef2", label: "Owner phone", platform: "android" };
 const savedPoint = { latitude: 1.5, longitude: 12.5, accuracy_m: 32, observed_at: "2026-12-08T10:00:00Z", received_at: "2026-12-08T10:00:04Z", source: "fused", fresh: false };
 
+async function setSyntheticOwnerSession(page: import("@playwright/test").Page) {
+  await page.context().addCookies([{ name: "traceback_access", value: "synthetic-owner-session", url: "http://localhost:3100", httpOnly: true, sameSite: "Lax" }]);
+}
+
 test("normal owner session displays telemetry and clears the map after consent withdrawal", async ({ page }) => {
   let revoked = false;
   let qaCalls = 0;
@@ -156,6 +189,7 @@ test("normal owner session displays telemetry and clears the map after consent w
   await page.route("**/api/locations?*", (route) => revoked
     ? route.fulfill({ status: 403, json: { detail: { code: "location_consent_required", message: "Location consent was revoked or has not been granted." } } })
     : route.fulfill({ json: { items: [savedPoint], latest_telemetry: { battery_percent: 42, charging: false, network_type: "wifi", observed_at: savedPoint.observed_at, fresh: false } } }));
+  await setSyntheticOwnerSession(page);
   await page.goto("/location");
   await expect(page.getByText("1.500000, 12.500000")).toBeVisible();
   await expect(page.getByText("42% · Not charging", { exact: true })).toBeVisible();
@@ -180,6 +214,7 @@ test("selection does not retain the previous phone report and a failed refresh h
     const other = route.request().url().includes(secondId);
     return route.fulfill({ json: { items: other ? [] : [savedPoint], latest_telemetry: null } });
   });
+  await setSyntheticOwnerSession(page);
   await page.goto("/location");
   await expect(page.getByText("1.500000, 12.500000")).toBeVisible();
   await page.getByRole("combobox", { name: "Device", exact: true }).selectOption(secondId);
@@ -196,6 +231,7 @@ test("selection does not retain the previous phone report and a failed refresh h
 test("offline browser hides the report and explains reconnection", async ({ page, context }) => {
   await page.route("**/api/devices", (route) => route.fulfill({ json: [ownerDevice] }));
   await page.route("**/api/locations?*", (route) => route.fulfill({ json: { items: [savedPoint] } }));
+  await setSyntheticOwnerSession(page);
   await page.goto("/location");
   await expect(page.getByText("1.500000, 12.500000")).toBeVisible();
   await context.setOffline(true);
@@ -218,6 +254,7 @@ test("history filters, retention and deletion use owner-authorized recovery APIs
     return route.fulfill({ json: { items: fixes, retention_days: 7, next_cursor: null, latest_telemetry: null } });
   });
   page.on("dialog", (dialog) => dialog.accept());
+  await setSyntheticOwnerSession(page);
   await page.goto("/location");
   await expect(page.getByText("Location history", { exact: true })).toBeVisible();
   await expect(page.getByText("Accuracy ±14 m", { exact: true })).toBeVisible();

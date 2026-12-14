@@ -142,7 +142,11 @@ async def test_rie_owner_location_consent_and_isolation():
         async with SessionLocal() as db, db.begin():
             await db.execute(update(Location).where(Location.device_id==UUID(device_id)).values(ownership_epoch=epoch+1))
         assert (await client.get(path, headers=owner)).json()["items"] == []
-        assert (await client.post(path, headers=owner, json=current)).status_code == 201
+        # The earlier event ID is already present on a deliberately stale
+        # ownership-epoch row. Use a fresh report to verify deletion of a
+        # current-epoch point after consent is withdrawn.
+        current_after_epoch_change = signed(now + timedelta(seconds=1), 1.55)
+        assert (await client.post(path, headers=owner, json=current_after_epoch_change)).status_code == 201
         assert (await client.post(consent_path, headers=owner, json={"purpose": "location", "granted": False})).status_code == 200
         revoked = await client.get(path, headers=second)
         assert revoked.status_code == 403 and "latitude" not in revoked.text

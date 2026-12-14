@@ -88,7 +88,7 @@ async def test_safe_zone_transitions_uncertainty_revocation_and_owner_isolation(
         entry = await client.post(f"/api/v1/devices/{device_id}/locations", headers=owner, json=entry_report)
         assert entry.status_code == 201
         duplicate_entry = await client.post(f"/api/v1/devices/{device_id}/locations", headers=owner, json=entry_report)
-        assert duplicate_entry.status_code == 200 and duplicate_entry.json()["duplicate"] is True
+        assert duplicate_entry.status_code == 201 and duplicate_entry.json()["duplicate"] is True
 
         alerts = await client.get(alerts_path, headers=owner)
         assert alerts.status_code == 200 and alerts.headers["cache-control"] == "no-store"

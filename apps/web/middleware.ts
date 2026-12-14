@@ -4,7 +4,7 @@ import { trustedRequestOrigin } from "./lib/request-origin";
 const protectedPrefixes = [
   "/admin", "/dashboard", "/devices", "/passport", "/history", "/lost-mode",
   "/offline", "/factory-reset", "/transfer", "/rescue", "/contacts", "/cases",
-  "/privacy", "/security", "/notifications", "/profile", "/retailer",
+  "/privacy", "/security", "/notifications", "/profile", "/retailer", "/location",
 ];
 
 function isProtectedPath(pathname: string) {
@@ -30,15 +30,16 @@ function securityPolicy(nonce: string) {
   ].join("; ");
 }
 
-function withSecurityHeaders(req: NextRequest) {
+function applySecurityHeaders(response: NextResponse, req?: NextRequest) {
   const nonceBytes = crypto.getRandomValues(new Uint8Array(18));
   const nonce = btoa(String.fromCharCode(...nonceBytes));
   const csp = securityPolicy(nonce);
-  const requestHeaders = new Headers(req.headers);
-  requestHeaders.set("x-nonce", nonce);
-  requestHeaders.set("Content-Security-Policy", csp);
-
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  if (req) {
+    const requestHeaders = new Headers(req.headers);
+    requestHeaders.set("x-nonce", nonce);
+    requestHeaders.set("Content-Security-Policy", csp);
+    response = NextResponse.next({ request: { headers: requestHeaders } });
+  }
   response.headers.set("Content-Security-Policy", csp);
   response.headers.set("X-Content-Type-Options", "nosniff");
   response.headers.set("X-Frame-Options", "DENY");
@@ -54,25 +55,25 @@ export function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
   if (process.env.NODE_ENV === "production" &&
       (path === "/qa-location" || path.startsWith("/qa-location/") || path === "/api/qa" || path.startsWith("/api/qa/"))) {
-    return new NextResponse(null, {
+    return applySecurityHeaders(new NextResponse(null, {
       status: 404,
       headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
-    });
+    }));
   }
   if (isProtectedPath(req.nextUrl.pathname) && !req.cookies.has("traceback_access")) {
     const origin = trustedRequestOrigin(req);
-    if (!origin) return new NextResponse("Web origin is not configured for this host.", {
+    if (!origin) return applySecurityHeaders(new NextResponse("Web origin is not configured for this host.", {
       status: process.env.NODE_ENV === "production" ? 503 : 400,
       headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
-    });
+    }));
     const response = new NextResponse(null, { status: 307 });
     response.headers.set("Location", new URL("/login", origin).toString());
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
     response.headers.set("X-Content-Type-Options", "nosniff");
-    return response;
+    return applySecurityHeaders(response);
   }
-  return withSecurityHeaders(req);
+  return applySecurityHeaders(NextResponse.next(), req);
 }
 
 export const config = { matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"] };

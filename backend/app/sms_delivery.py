@@ -35,7 +35,7 @@ def gateway_url() -> str | None:
             return None
         if parsed.scheme != "https" and not (
             parsed.scheme == "http" and settings.environment == "development"
-            and parsed.hostname in ("127.0.0.1", "localhost", "::1")
+            and parsed.hostname in ("127.0.0.1", "localhost", "::1", "host.docker.internal")
         ):
             return None
         return value

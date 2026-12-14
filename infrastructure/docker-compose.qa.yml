@@ -1,0 +1,69 @@
+# Local-only QA stack. Data is tmpfs and all host-published ports bind to loopback.
+# Start with scripts/start_local_qa.ps1; never use repository or staging env files.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: traceback_test
+      POSTGRES_USER: traceback_qa
+      POSTGRES_PASSWORD: ${TB_QA_DB_PASSWORD:?Run scripts/start_local_qa.ps1}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U traceback_qa -d traceback_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [private]
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [private]
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    environment: &qa-env
+      TRACEBACK_DATABASE_URL: postgresql+asyncpg://traceback_qa:${TB_QA_DB_PASSWORD}@db:5432/traceback_test
+      TRACEBACK_MIGRATION_DATABASE_URL: postgresql+psycopg://traceback_qa:${TB_QA_DB_PASSWORD}@db:5432/traceback_test
+      TRACEBACK_REDIS_URL: redis://redis:6379/0
+      TRACEBACK_ENVIRONMENT: development
+      TRACEBACK_LOG_LEVEL: INFO
+      TRACEBACK_OTP_PEPPER: ${TB_QA_OTP_PEPPER:?Run scripts/start_local_qa.ps1}
+      TRACEBACK_TOKEN_SIGNING_KEY: ${TB_QA_TOKEN_SIGNING_KEY:?Run scripts/start_local_qa.ps1}
+      TRACEBACK_DEVICE_DATA_KEY: ${TB_QA_DEVICE_DATA_KEY:?Run scripts/start_local_qa.ps1}
+    depends_on:
+      db: {condition: service_healthy}
+    command: ["alembic", "-c", "alembic.ini", "upgrade", "head"]
+    networks: [private]
+
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    environment: *qa-env
+    ports: ["127.0.0.1:8102:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [private, edge]
+
+networks:
+  private:
+    internal: true
+  edge: {}

@@ -37,7 +37,7 @@ def test_account_security_status_reports_unconfigured_account_without_a_device()
 
 def test_security_status_route_is_authenticated_rate_limited_and_audited(monkeypatch):
     user = SimpleNamespace(id=uuid4())
-    db = FakeDatabase(["factor-id", 1])
+    db = FakeDatabase(["factor-id", 1, "admin-role-id"])
     db.audit_rows = []
     db.add = db.audit_rows.append
     rate_calls = []
@@ -62,6 +62,7 @@ def test_security_status_route_is_authenticated_rate_limited_and_audited(monkeyp
     assert response.status_code == 200
     assert response.json()["mfa_enabled"] is True
     assert response.json()["unused_recovery_codes"] == 1
+    assert response.json()["is_admin"] is True
     assert "user_id" not in response.json()
     assert rate_calls[0][0][1] == "account_security_status"
     assert rate_calls[0][1]["account"] == str(user.id)
