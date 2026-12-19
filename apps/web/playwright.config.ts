@@ -7,7 +7,7 @@ export default defineConfig({
   testDir: "./tests/e2e",
   fullyParallel: false,
   workers: 1,
-  reporter: "list",
+  reporter: [["list"], ["json", { outputFile: "test-results/e2e-results.json" }]],
   use: { baseURL: process.env.PLAYWRIGHT_BASE_URL || testServerUrl, trace: "retain-on-failure" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   // CI opts into the standalone artifact built earlier in the workflow. Local

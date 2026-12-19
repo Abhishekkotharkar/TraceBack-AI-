@@ -3,9 +3,9 @@
 ## 2026-12-20 - Stabilize web release verification
 
 - Fix the background-poll E2E harness to call active interval callbacks only; the page has independent location and command-status polling timers, and React may replace them during the test. The focused polling test passed after this correction.
-- Run web E2E on CI's built standalone artifact, with build preceding E2E and QA mode disabled. Upgrade `actions/setup-node` to v5 for the runner's Node 24 runtime. The workflow change is pushed only after local checks; its CI result is pending.
+- Run web E2E on CI's built standalone artifact, with build preceding E2E and QA mode disabled. Upgrade `actions/setup-node` to v5 for the runner's Node 24 runtime.
 - Local web lint and TypeScript passed. Focused map, security-header, date-filter and polling checks passed. A full run against the already-running local QA portal had a QA/owner login-fixture mismatch and later `ERR_CONNECTION_REFUSED` navigation failures (17/32 failed); the cause is unverified and it is not counted as a product-suite pass.
-- Latest prior CI run [50527580772](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50527580772): backend and Android QA tasks passed; web E2E failed, so build/SBOM were skipped. No deployment occurred. Live still returns `/demo` 404 and anonymous `/location` 200; production remains **NO-GO**.
+- CI run [50530087477](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50530087477) on `c34faa3` passed the standalone web build, backend tests, and Android QA tasks, but E2E failed. The public run page does not expose step logs anonymously; add a sanitized job-summary report for failed test names and assertion summaries before another run. No deployment occurred. Live still returns `/demo` 404 and anonymous `/location` 200; production remains **NO-GO**.
 
 ## 2026-12-20 - CI follow-up for dev release
 
