@@ -4,7 +4,7 @@
 
 - Pushed `d4d64b5` to `dev`; GitHub CI passed backend tests, failed web E2E, and failed Android SDK setup before Android unit/lint tasks ran. The web build was skipped after E2E failed. See [CI run 50526269205](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50526269205).
 - Updated GitHub Actions checkout, Java, and Android SDK setup actions to Node 24-compatible releases after the Android SDK setup step failed under the runner's Node 24 migration. This is a CI compatibility remediation; the exact action error details are not exposed by the unauthenticated run page.
-- The follow-up run confirmed SDK setup succeeds but `./gradlew` fails immediately. Inspection showed the wrapper was tracked as mode `100644`; its executable bit is now staged as `100755` for the next CI attempt. Backend tests passed; web E2E was still running at the last status check.
+- The follow-up run confirmed SDK setup succeeds and Gradle runs, but the debug test/lint step fails. The wrapper was tracked as mode `100644`; it is now `100755`. CI now runs the locally verified QA tasks (`testQaUnitTest lintQa assembleQa`) to validate the isolated QA build. The web E2E job failed in that run.
 - `main` remains unchanged pending a passing web and Android CI run. Production remains NO-GO.
 
 ## 2026-12-20 - Recheck production release gate (read-only)

@@ -64,5 +64,5 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: android-actions/setup-android@v4
-      - run: ./gradlew testDebugUnitTest lintDebug
+      - run: ./gradlew testQaUnitTest lintQa assembleQa
         working-directory: apps/android
