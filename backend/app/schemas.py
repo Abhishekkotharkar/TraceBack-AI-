@@ -55,6 +55,9 @@ class DeviceCreate(BaseModel):
 class ConsentInput(BaseModel):
     purpose: str=Field(pattern=r"^(location|ble|notifications)$")
     granted: bool
+class PermissionStateInput(BaseModel):
+    purpose: Literal["location"]
+    granted: bool
 class LocationReport(BaseModel):
     # Optional for compatibility with already-installed clients. New clients
     # include and sign this stable id so queued retries are idempotent.

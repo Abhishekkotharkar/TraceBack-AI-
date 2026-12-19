@@ -8,6 +8,13 @@ export async function POST(req: NextRequest) {
   try {
     const upstream = await fetch(new URL("/api/v1/auth/otp/challenges", base), { method: "POST", headers: { "Content-Type": "application/json", "X-Request-ID": crypto.randomUUID() }, body: JSON.stringify({ phone: body.phone }), cache: "no-store", signal: AbortSignal.timeout(10000) });
     const data = await upstream.json().catch(() => ({}));
-    return NextResponse.json(data, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
+    const headers = new Headers({ "Cache-Control": "no-store" });
+    const retryAfter = upstream.headers.get("Retry-After");
+    if (retryAfter && /^\d+$/.test(retryAfter)) headers.set("Retry-After", retryAfter);
+    if (!upstream.ok) {
+      const detail = typeof data.detail === "string" ? data.detail : "Could not start phone verification.";
+      return NextResponse.json({ error: detail }, { status: upstream.status, headers });
+    }
+    return NextResponse.json(data, { status: upstream.status, headers });
   } catch { return NextResponse.json({ error: "Authentication service is unavailable." }, { status: 502 }); }
 }

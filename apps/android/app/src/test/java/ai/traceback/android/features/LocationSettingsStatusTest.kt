@@ -18,6 +18,14 @@ class LocationSettingsStatusTest {
         assertEquals(false, shouldStopLocationSessionAfterPreferenceChange(true, running = true, starting = false))
     }
 
+    @Test fun newInstallDoesNotResumeLocationWithoutAnExplicitOptIn() {
+        assertEquals(false, shouldResumeAutomaticLocationSession(appResumed = true, enabled = false, running = false, starting = false))
+        assertEquals(true, shouldResumeAutomaticLocationSession(appResumed = true, enabled = true, running = false, starting = false))
+        assertEquals(false, shouldResumeAutomaticLocationSession(appResumed = false, enabled = true, running = false, starting = false))
+        assertEquals(false, shouldResumeAutomaticLocationSession(appResumed = true, enabled = true, running = true, starting = false))
+        assertEquals(false, shouldResumeAutomaticLocationSession(appResumed = true, enabled = true, running = false, starting = true))
+    }
+
     @Test fun savedPreferenceDoesNotClaimTheServiceIsRunning() {
         assertEquals(
             "Enabled, but not running yet. Open Home to resume and check permissions.",

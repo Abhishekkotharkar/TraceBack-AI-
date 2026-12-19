@@ -49,6 +49,15 @@ object LocationSessionState {
     }
     internal fun queued(at: Long) { mutable.update { it.copy(queuedAt = at) } }
     internal fun warning(message: String?) { mutable.update { it.copy(error = message) } }
+    fun authorizationRevoked(message: String) {
+        mutable.update { current ->
+            if (current.mode != LocationSessionMode.CLOUD) current
+            else current.copy(
+                starting = false, running = false, mode = null,
+                observation = null, recentObservations = emptyList(), queuedAt = null, error = message
+            )
+        }
+    }
     internal fun stopped(error: String? = null) {
         mutable.update { it.copy(starting = false, running = false, error = error ?: it.error) }
     }

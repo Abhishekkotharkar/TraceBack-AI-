@@ -13,6 +13,7 @@
 /apps/web/public/downloads/*.apk
 **/node_modules/
 **/.next/
+**/.next-*/
 **/.venv/
 **/__pycache__/
 **/.pytest_cache/
@@ -37,3 +38,4 @@ apps/web/test-results/
 apps/web/playwright-report/
 apps/android/.kotlin/
 *.tsbuildinfo
+/competition_evidence/

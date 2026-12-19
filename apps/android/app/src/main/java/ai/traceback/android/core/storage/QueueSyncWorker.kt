@@ -1,6 +1,8 @@
 package ai.traceback.android.core.storage
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import ai.traceback.android.TraceBackApplication
@@ -25,6 +27,14 @@ class QueueSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
                         app.eventQueue.mark(event.eventId, "rejected_server")
                         continue
                     }
+                    val installationId = event.payload.optString("installation_id").takeIf(String::isNotBlank)
+                    if (installationId == null) {
+                        app.eventQueue.mark(event.eventId, "rejected_server")
+                        continue
+                    }
+                    val hasLocationPermission = applicationContext.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                        applicationContext.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    app.api.reportLocationPermission(installationId, hasLocationPermission)
                     app.api.uploadLocation(deviceId, event.payload)
                     app.eventQueue.remove(event.eventId)
                 } catch (failure: ApiFailure) {

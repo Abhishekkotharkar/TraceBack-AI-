@@ -2,6 +2,10 @@
 
 The backend test `test_local_qa_verified_account_can_enroll_but_unverified_account_cannot` creates a disposable QA owner through the normal registration route, then inserts a verified phone credential directly in the database. This models an already approved QA account without weakening registration or exposing a verification endpoint. `require_isolated_qa_database` requires both `TRACEBACK_ENVIRONMENT=development` and database name `traceback_test`; staging, production and any differently named database are rejected. The runner uses a fresh PostgreSQL/PostGIS and Redis stack with tmpfs and destroys it after the run.
 
+### Local phone and web account lifetime
+
+The interactive loopback stack also keeps PostgreSQL data in tmpfs. Recreating its database container removes its QA accounts, enrolled devices, consent records and location reports, even if the QA secret file remains. The phone can retain an encrypted token for the removed account; the current QA build detects the server's invalid refresh response, clears that stale session and returns to sign-in. To repeat a phone/web check, create or use an account in the currently running local QA database, sign in to both clients with that same account, verify the phone, enroll it and explicitly record location consent. Do not use a live account password as a substitute for local account creation. Location reflection remains unverified until the synthetic report is accepted and then read from the same owner session in the web portal.
+
 Run from the repository root with Docker Desktop:
 
 ```powershell

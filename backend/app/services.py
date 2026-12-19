@@ -163,7 +163,7 @@ class DeviceService:
         # Location reads/uploads use this same lock so withdrawal takes effect
         # for every request that begins after the withdrawal transaction commits.
         await self.db.scalar(select(User.id).where(User.id==user_id).with_for_update())
-        install=await self.db.scalar(select(DeviceInstallation).join(DeviceOwnership,DeviceInstallation.ownership_id==DeviceOwnership.id).where(DeviceInstallation.id==installation_id,DeviceOwnership.user_id==user_id,DeviceOwnership.ended_at.is_(None)))
+        install=await self.db.scalar(select(DeviceInstallation).join(DeviceOwnership,DeviceInstallation.ownership_id==DeviceOwnership.id).where(DeviceInstallation.id==installation_id,DeviceInstallation.status=="active",DeviceOwnership.user_id==user_id,DeviceOwnership.ended_at.is_(None)))
         if not install: raise HTTPException(404,"Resource not found")
         now=datetime.now(timezone.utc)
         if not granted:
@@ -174,7 +174,40 @@ class DeviceService:
                 # consent later never silently re-enables monitoring.
                 await self.db.execute(update(SafeZone).where(SafeZone.owner_id==user_id,SafeZone.enabled.is_(True)).values(enabled=False,last_state="unknown",last_observed_at=None))
                 self.db.add(ApiAuditLog(request_id=request_id,action="safe_zone.paused_consent_revoked",actor_id=user_id))
-        self.db.add(DevicePermission(installation_id=install.id,purpose=purpose,granted_at=now if granted else None,revoked_at=None if granted else now))
+        # Product consent is independent of Android's OS permission. A consent
+        # grant must never be interpreted as evidence that Android permission
+        # is currently allowed. Withdrawal still revokes this installation's
+        # permission record so location access stops immediately.
+        if purpose != "location":
+            self.db.add(DevicePermission(installation_id=install.id,purpose=purpose,granted_at=now if granted else None,revoked_at=None if granted else now))
         await self.db.flush()
         self.db.add(ConsentRecord(user_id=user_id,purpose=purpose,granted_at=now if granted else None,revoked_at=None if granted else now))
+        return {"installation_id":installation_id,"purpose":purpose,"granted":granted}
+
+    async def report_permission_state(self,user_id,installation_id,purpose,granted,request_id=""):
+        from .models import DeviceInstallation,DeviceOwnership,DeviceKey,ApiAuditLog
+        await self.db.scalar(select(User.id).where(User.id==user_id).with_for_update())
+        install=await self.db.scalar(
+            select(DeviceInstallation)
+            .join(DeviceOwnership,DeviceInstallation.ownership_id==DeviceOwnership.id)
+            .join(DeviceKey,DeviceKey.installation_id==DeviceInstallation.id)
+            .where(
+                DeviceInstallation.id==installation_id,
+                DeviceInstallation.status=="active",
+                DeviceOwnership.user_id==user_id,
+                DeviceOwnership.ended_at.is_(None),
+                DeviceKey.status=="active",
+            )
+        )
+        if not install: raise HTTPException(404,"Resource not found")
+        now=datetime.now(timezone.utc)
+        await self.db.execute(
+            update(DevicePermission)
+            .where(DevicePermission.installation_id==install.id,DevicePermission.purpose==purpose,DevicePermission.granted_at.is_not(None),DevicePermission.revoked_at.is_(None))
+            .values(revoked_at=now)
+        )
+        if granted:
+            self.db.add(DevicePermission(installation_id=install.id,purpose=purpose,granted_at=now,revoked_at=None))
+        self.db.add(ApiAuditLog(request_id=request_id,action=f"device_permission.location.{'granted' if granted else 'revoked'}",actor_id=user_id))
+        await self.db.flush()
         return {"installation_id":installation_id,"purpose":purpose,"granted":granted}

@@ -1,5 +1,105 @@
 # Changelog
 
+## 2026-12-20 - Recheck production release gate (read-only)
+
+- Public anonymous probes: `/demo` returned 404, `/location` returned 200, and `/api/v1/devices` returned 401. HTML responses included the expected browser security headers.
+- Source/deployment mismatch is confirmed for the demo and protected location route. No production deployment, migration, database write, or service restart occurred.
+- Latest full web E2E run: 28 passed, 4 failed (two navigation timeouts and two history-refresh assertions). Two isolated reruns hit Next.js dev-server memory-allocation errors; the one-worker run exited before the test body. Afterward, local port 3100 refused connections, port 3001 redirected anonymous `/location` to `/login` (307), and `/demo` on port 3001 timed out after 10 seconds. `git diff --check` passed.
+- `dev` is at `031a5d5`; the 52-file tracked diff and 5 new files are not committed. `main` remains at `bd9f177`. No branch was pushed and the CI workflow has no deploy job.
+- Production remains NO-GO pending live database/privilege verification, a verified backup/restore and rollback, production providers, physical-device acceptance, and a passing regression run.
+
+## 2026-12-19 - Recheck public release gates (read-only)
+
+- Confirmed the public HTTPS origin is reachable: `/`, `/login`, and `/health/ready` returned 200; anonymous protected APIs returned 401; `/history` and legacy admin/portal routes redirected to same-origin login. Tested HTML routes returned CSP, HSTS, Permissions-Policy, Referrer-Policy, nosniff and frame-denial headers.
+- Found two release blockers: anonymous `/location` returned 200 rather than redirecting to login, and `/demo` returned 404. The deployed revision cannot be matched to the local checkout; the `dev` checkout has 52 modified tracked files and 5 untracked paths.
+- No credentials, private account/location data, or write endpoints were used. No deployment, migration, or live mutation occurred. Production remains **NO-GO**; see the current evidence in `STATUS.md` and unresolved controls in `docs/recovery-intelligence/FINAL_AUDIT.md`.
+
+## 2026-12-19 - Upgrade owner location history
+
+- Replace the simulated `/history` page with the owner-authenticated history viewer and add a full-width responsive history workspace to `/location`: quick/custom time filters, chronological server fixes, GPS accuracy and receipt time, map-synchronized playback with 1x/2x/5x controls, pagination-aware counts, address disclosure, and confirmed deletion.
+- Expose the existing owner-confirmed Ring/Stop controls on `/history`, using the same authenticated command API and signed acknowledgement status as `/location`.
+- Keep playback available across automatic device-status polling without replacing its loaded or date-filtered history snapshot. Preserve the snapshot through transient poll errors; clear it when owner access is denied.
+- Verification: web Playwright E2E **31/31 passed**, including selected-point/map playback and a forced poll regression; focused Ring control E2E **1/1 passed** with a mocked API, asserting the 60-second request and pending state. TypeScript, lint on changed web files, and documentation validation passed. Browser tests used mocked fixtures only. The handset did not receive a ring command, so actual notification sound/acknowledgement is unverified; no staging or production deployment occurred.
+
+## 2026-12-19 - Upgrade the owner recovery dashboard
+
+- Add server-report freshness and battery state, 30-second visible-page refresh, light/dark theme, animated stationary last-known marker with accuracy circle, and owner-selected saved-point directions.
+- Add on-demand, consent/ownership-checked reverse geocoding with attribution, approximation and third-party sharing disclosure; disable address lookup for isolated QA fixtures.
+- Keep the existing map, owner authentication, history APIs and signed Android command controls. Respect reduced-motion preferences; disable the Next.js development indicator.
+- Verification: local web E2E 28/28; production build, type check and lint passed; disposable backend integration suite 76 passed. No physical-device, staging or production deployment was performed.
+
+## 2026-12-19 - Automatically load the owner recovery map
+
+- Remove the extra Load map tiles button from the authenticated web owner view. A server-authorized location now loads automatically, with map provider viewport disclosure and attribution kept visible. No-report states still show no map.
+- Update the E2E expectation for automatic loading. Product tests were not run and no site was deployed.
+
+## 2026-12-19 - Match web recovery basemap to Android
+
+- Change the web owner recovery map's default light basemap from OpenFreeMap Positron to Liberty, matching the Android map style. Update its E2E tile mock to the same style URL. The location marker remains sourced from the server-authorized device report.
+- This aligns map appearance; it does not change which location report is displayed or make the synthetic QA fixture the phone's current position. No live site was deployed.
+
+## 2026-12-19 - Show the server-saved report on Android Home
+
+- Make Home's selected-device map use the latest owner-authorized server report, matching Recovery and the local web portal. Show a clear last-seen timestamp and accuracy; keep this handset's in-memory preview behind a separate choice and its one-shot location action out of the saved-device view.
+- Clear saved reports on failed refresh or consent withdrawal, and reconcile the phone's stale consent cache only after an authorized history response for the same user, device and ownership epoch. Guard against an older read restoring data after consent changes.
+- Require explicit acceptance of the configured OpenFreeMap viewport disclosure before constructing Android's map view or loading tiles. Correct Home's outdated automatic-location explanation.
+- Verification: QA unit tests and APK assembly passed; the updated APK installed on the connected phone. Home rendered the same synthetic report seen earlier in the local web portal: `19 Dec, 13:20`, ±18 m. The local database retained one saved report. A transient handset-only automatic session was observed during testing, then stopped; the final QA preference was off and no service was running. Fresh map-disclosure acceptance and real GPS sync were not exercised. No staging or production change was made.
+
+## 2026-12-19 - Confirm the same synthetic map on the QA phone and web
+
+- Reinstalled the local QA APK and verified Recovery > Locate a device renders the same server-saved synthetic fix as the local owner portal: observation time `2026-12-19T07:50:54.852Z`, accuracy 18 m; web coordinates `37.422000, -122.084058` and one history entry.
+- During sign-in, the Home screen unexpectedly started an on-device-only location session. No point was uploaded. Disabled Automatic location updates, restarted the app, and confirmed no new local fix was captured while the saved synthetic map still rendered. Foreground permission remains allowed; background access is denied.
+- This verifies only the fixed synthetic fixture, not the phone's current location. Production and staging were untouched.
+
+## 2026-12-19 - Separate location consent and verify local phone-to-web sync
+
+- Keep owner location-sharing consent separate from Android's per-installation OS permission. Android reports its current foreground permission state through an owner/installation-scoped endpoint; the backend requires both grants for location upload and read. Consent withdrawal still revokes the permission record and location access.
+- Record the explicitly authorized product consent on the connected QA phone and confirm approximate foreground location is allowed; background access stays off.
+- Verification: local API readiness returned HTTP 200 with PostgreSQL/PostGIS/Redis healthy. The connected Android 17 synthetic-only instrumentation test passed (1 test, 0 failures, 0 skips); it signed, uploaded, and read back fixed coordinates `37.4219999, -122.0840575` at 18 m accuracy. The local owner portal rendered `37.422000, -122.084058`, ±18 m, with one history fix for the same device. No GPS was read. QA test build/unit checks previously passed and the isolated backend suite passed 76 tests with three dependency deprecation warnings.
+- Limitation: the test runner returned to the launcher and the QA package was absent from the active package list afterward, so post-upload rendering inside the Android UI was not independently observed. Real-location upload, background tracking and production sync remain unverified; production remains **NO-GO**.
+
+## 2026-12-19 - Check shared local account enrollment
+
+- Verified the signed-in QA app and owner portal target the same loopback API. The local database has one email account but no verified phone credential or enrolled device; both views correctly show no device, so there is no server-saved location to reflect. Location sync was not run because ownership verification, enrollment and location consent are prerequisites. No live GPS or production service was used.
+
+## 2026-12-19 - Recover from expired local QA sessions
+
+- When the loopback QA database is recreated, an old Android access token can no longer refresh. The QA client now clears the invalid session, stops cloud reporting, purges queued location reports and cached owner data, and returns to sign-in instead of remaining in a stale signed-in shell.
+- Verification: `:app:testQaUnitTest :app:assembleQa` passed; the updated QA APK was installed on the connected CPH2691 and visibly returned to sign-in after its stale QA session was rejected. Loopback API readiness returned 200; local login returned 200; anonymous `/location` redirected with 307. Current QA database is deliberately tmpfs and has `users=0`, `devices=0`; same-account location sync awaits a new local QA account, phone verification, enrollment and explicit consent. No real GPS or live services were used.
+
+## 2026-12-19 - Explain and recover from paused location access
+
+- Preserve the server denial code in the owner viewer and show the phone-side steps to record consent, enable Android location access and start cloud reporting. The map and coordinates remain hidden until an authorized server read succeeds; successful refresh clears the old error.
+- Verification: targeted Playwright denial-and-recovery test passed (1/1); `npx tsc --noEmit` and targeted ESLint passed. No live or real location was used.
+
+## 2026-12-19 - Reconcile server location-consent denial
+
+- Preserve structured API error codes in Android. On server `location_consent_required` or `location_permission_required`, clear stale local consent, synchronized location and queued reports; disable cloud auto-resume; stop and clear an active cloud session; and show the existing explicit consent recovery action. Local-only mode remains independent, and consent is never granted automatically.
+- Return structured consent and installation-permission denial codes from location-report uploads so Android can handle upload and history failures consistently.
+- Verification: `:app:testQaUnitTest :app:assembleQa` succeeded; isolated PostgreSQL/PostGIS/Redis backend suite passed **76 tests** with three dependency deprecation warnings. Installed and opened the updated QA APK on CPH2691 with location access denied; the app showed “The server no longer has active location consent” and “Record location consent.” No consent was recorded and no real location was collected. Production was not changed.
+
+## 2026-12-18 - Android recovery refresh
+
+- Refresh enrolled devices after password login and discard stale history when owner, selection or ownership epoch changes.
+- Configure the QA Android test build type and add an explicitly invoked, loopback-only signed synthetic location upload test.
+- Physical QA verification: the connected OnePlus ran the instrumented fixture successfully (`OK (1 test)`). The local web portal, signed in with the same disposable QA account, returned the selected device's synthetic location and rendered `37.422000, -122.084058`. The loopback API and web services were healthy.
+- The synthetic fixture does not invoke Android's location provider. A later app launch was followed by Android Settings showing location permission granted and an AppOps entry for recent FINE_LOCATION access; the source is unverified. We then selected “Don't allow” in Settings and verified fine, coarse and background permissions all report `granted=false`; the QA app remains stopped. No live account, staging or production data was used.
+- The Gradle connected-test task failed after its install cycle lost the prepared local session; the packaged test APK was then run directly with `adb shell am instrument` after re-login, enrollment and consent. The QA account has two same-label test devices because re-enrollment created a fresh installation; the portal check selected the new one. Full recovery acceptance and live-account checks remain open.
+- Follow-up screenshot: an enrolled device is listed, but the owner history request returns the server-side consent-required state and the portal hides the point. The API checks account consent before querying history, so this response does not prove whether saved history exists. No live consent or real location was changed or collected.
+
+## 2026-12-17 - Consent-first location and sync guidance
+
+- Default local automatic location updates to off so sign-in and Home do not request location permission or start capture. Resume local sessions only after an explicit Settings opt-in.
+- Make the Android recovery screen direct unverified owners to phone verification and clarify that sign-in does not enroll a device or sync local-only positions. Explain the same enrollment and sync requirement in the web empty state.
+- Verification: Android `:app:testDebugUnitTest :app:assembleQa` succeeded; web ESLint and `tsc --noEmit` passed. The rebuilt QA APK signed in on the connected CPH2691 without requesting location permission; the recovery screen showed the verification CTA. API and web still correctly showed zero enrolled devices for the unverified disposable account, so no location was available to sync.
+- No live account or production system was used. During the initial pre-fix QA launch, the app entered its local-only update state after the Android location prompt was accepted; because no device was enrolled, no report was accepted by the server. That QA install was removed with its data and permission, then the updated QA APK was installed and left location permission denied. Whether the old build read a local fix could not be established. Actual verified enrollment and synthetic handset-to-web sync remain unverified.
+
+## 2026-12-17 - Local owner session routing
+
+- Keep local QA credentials under `/api/qa` and select the recovery data source at page entry. Clear the local routing hint on logout or a normal sign-in. Prevent silent account switching on failed refresh.
+- Exclude retained Next release builds from ESLint and Docker contexts. Keep generated competition evidence outside Git, Docker contexts and the product documentation inventory.
+- Pin the browser runner to local services and disable reuse of unrelated servers. Windows shutdown still required manual cleanup after 27 successful case reports.
+
 ## 2026-12-13 - Incomplete web deployment and availability incident
 
 - Connected to the current staging host using an existing authorized SSH identity. Retained active release `20261213-1`; prepared candidate `20261213-2` without switching the service symlink.
@@ -487,3 +587,17 @@ Current-preview verification: six Android JVM tests and debug build passed. Upda
 - Verification: focused Playwright unauthenticated route test **1/1 passed**; ESLint for `app/location/page.tsx` passed; docs validator passed (205 Markdown files, 1,075 links).
 - Live staging still returns 200 at `/location`; source fix is not deployed. No live changes were made. Staging rollout is blocked on current-host access and backup/rollback verification.
 - Fresh production standalone build and local smoke checks passed: `/location` and `/dashboard` redirect to canonical login; unauthenticated devices API returns 401. Candidate archive SHA-256 `21a6393879562f8958b39068931a5ebed153e1b93bed5cd97a6cfa2ae5620cbc` (2,272 files, no environment files). Both available SSH keys were rejected by the current VM; live deployment and backup remain blocked.
+
+## 2026-12-19 - Local web login and UI repair
+
+- Isolated Next.js development assets in `.next-dev`, fixing local login CSS/JavaScript chunk 404s on port 3001; disabled the dev indicator and applied the intended login typography.
+- Added a clear local QA account-store notice and clearer password-auth error handling; added a regression check for invalid-password feedback and retained email.
+- Verified local page and 9 asset requests return 200; web E2E 29/29, ESLint, TypeScript, and a clean standard production build passed (39/39 static pages).
+- Public live login page availability was checked only. No live authentication attempt, deployment, or production data change. Local QA accounts are separate from live accounts.
+
+## 2026-12-19 - Owner location history
+
+- Replaced the simulated `/history` page with the session-protected owner history view and added a responsive full-width history module on `/location`.
+- Added quick/custom date ranges, cursor-aware counts, a chronological timeline, map-synchronized selection and playback, 1x/2x/5x speed, GPS accuracy and capture/receipt times, disclosed selected-fix address lookup, confirmation-protected deletion, and loading/empty/offline/error states. Existing APIs, ownership/consent controls, and retention behavior are retained.
+- Verification: TypeScript and ESLint passed; Playwright E2E 30/30 passed; focused playback/map-sync test 1/1 passed. Browser data used mocked fixtures only.
+- Physical background/offline replay remains unverified: connected QA app is in `START_LOCAL`, background location is denied, and the USB reverse tunnel is absent. No handset location was read or uploaded. No staging/production deployment or database change occurred.

@@ -14,7 +14,7 @@ from .config import settings
 from .admin_overview import is_administrator, mount_admin_overview
 from .db import SessionLocal,engine
 from .logging_config import configure_logging
-from .schemas import OtpStart,OtpVerify,RecoveryVerify,DeviceCreate,ConsentInput,UserOutput,DeviceOutput,EmailRegister,ProfileComplete,PasswordLogin,EnrollmentProof,ManualImeiInput,LocationReport,LocationSocketTicketInput,SafeZoneCreate,SafeZoneUpdate,RecoveryCaseCreate,TotpCode,OwnershipTransferCreate,OwnershipTransferAccept,OwnershipTransferComplete,RetailerAccountCreate,RetailerVerificationRequest,RetailerDeviceCheck,DisputeResolution,RecoveryCaseUpdate,OwnershipEvidenceCreate,OwnershipEvidenceReview,TrustedContactInvite,EmergencyRescueCreate,ProtectionPreferenceUpdate,RemoteCommandInput,RemoteCommandAcknowledgement,InstallationSignature,PushRegistrationInput,RecoveryAssistantInput
+from .schemas import OtpStart,OtpVerify,RecoveryVerify,DeviceCreate,ConsentInput,PermissionStateInput,UserOutput,DeviceOutput,EmailRegister,ProfileComplete,PasswordLogin,EnrollmentProof,ManualImeiInput,LocationReport,LocationSocketTicketInput,SafeZoneCreate,SafeZoneUpdate,RecoveryCaseCreate,TotpCode,OwnershipTransferCreate,OwnershipTransferAccept,OwnershipTransferComplete,RetailerAccountCreate,RetailerVerificationRequest,RetailerDeviceCheck,DisputeResolution,RecoveryCaseUpdate,OwnershipEvidenceCreate,OwnershipEvidenceReview,TrustedContactInvite,EmergencyRescueCreate,ProtectionPreferenceUpdate,RemoteCommandInput,RemoteCommandAcknowledgement,InstallationSignature,PushRegistrationInput,RecoveryAssistantInput
 from .services import IdentityService,DeviceService,digest,access_token,keyed_hash,decrypt_device_metadata,encrypt_device_metadata
 from .models import UserSession,User,UserCredential,UserRole,Device,DeviceOwnership,ApiAuditLog,SecurityEvent,OwnershipDispute,HardwareIdentifier,Location,LocationEvent,DeviceTelemetry,DeviceInstallation,DevicePermission,DeviceKey,ConsentRecord,DevicePassport,LostDeviceCase,RecoveryEvent,MfaFactor,OwnershipTransfer,RetailerVerificationToken,RetailerAccount,OwnershipEvidence,TrustedContactGrant,EmergencyRescueShare,ProtectionPreference,RecoveryCode,Notification,SafeZone,GeofenceAlert,SecurityNonce,PushRegistration,RemoteCommand,RemoteCommandEvent
 from .security import principal,rate_limit,client_ip,require_role
@@ -185,10 +185,8 @@ async def ready(db:AsyncSession=Depends(db_session)):
 
 @app.post("/api/v1/auth/otp/challenges",status_code=202)
 async def start_otp(body:OtpStart,request:Request,db:AsyncSession=Depends(db_session)):
-    await rate_limit(request, "otp_send",account=body.phone,limit=5,window=3600)
-    count=await redis.incr(f"otp:{digest(body.phone)}")
-    if count==1: await redis.expire(f"otp:{digest(body.phone)}",3600)
-    if count>5: raise HTTPException(429,"Try again later")
+    await rate_limit(request, "otp_resend",account=body.phone,limit=60,window=60,account_limit=1)
+    await rate_limit(request, "otp_send",account=body.phone,limit=20,window=3600,account_limit=5)
     if settings.environment!="development" and not sms_delivery_configured():
         raise HTTPException(503,"Phone verification delivery is not configured for this environment")
     challenge,code=await IdentityService(db).start_otp(body.phone)
@@ -242,7 +240,7 @@ async def verify_phone_link(body:OtpVerify,request:Request,user:User=Depends(cur
 
 @app.post("/api/v1/auth/otp/verify")
 async def verify_otp(body:OtpVerify,request:Request,db:AsyncSession=Depends(db_session)):
-    await rate_limit(request,"otp_verify",account=str(body.challenge_id),limit=5,window=300)
+    await rate_limit(request,"otp_verify",account=str(body.challenge_id),limit=20,window=300,account_limit=5)
     return await IdentityService(db).verify_otp(body.challenge_id,body.code)
 
 @app.put("/api/v1/auth/profile",status_code=200)
@@ -447,6 +445,11 @@ async def set_consent(installation_id:UUID,body:ConsentInput,request:Request,use
         for command in pending: _command_event(db,command,"failed","system","consent_revoked")
     return result
 
+@app.post("/api/v1/installations/{installation_id}/permissions")
+async def report_installation_permission(installation_id:UUID,body:PermissionStateInput,request:Request,user:User=Depends(current_user),db:AsyncSession=Depends(db_session)):
+    """Record the active Android location permission state for this installation."""
+    return await DeviceService(db).report_permission_state(user.id,installation_id,body.purpose,body.granted,request.state.request_id)
+
 @app.post("/api/v1/devices/{device_id}/locations",status_code=201)
 async def report_location(device_id:UUID,body:LocationReport,request:Request,user:User=Depends(current_user),db:AsyncSession=Depends(db_session)):
     await rate_limit(request,"device_location",account=str(user.id),device=str(device_id),limit=120,window=3600)
@@ -460,7 +463,10 @@ async def report_location(device_id:UUID,body:LocationReport,request:Request,use
     device,ownership,installation,key=row
     permission=await db.scalar(select(DevicePermission.id).where(DevicePermission.installation_id==installation.id,DevicePermission.purpose=="location",DevicePermission.granted_at.is_not(None),DevicePermission.revoked_at.is_(None)).order_by(desc(DevicePermission.granted_at)))
     consent=await db.scalar(select(ConsentRecord.id).where(ConsentRecord.user_id==user.id,ConsentRecord.purpose=="location",ConsentRecord.granted_at.is_not(None),ConsentRecord.revoked_at.is_(None)).order_by(desc(ConsentRecord.granted_at)))
-    if not permission or not consent: raise HTTPException(403,"Location consent is required")
+    if not consent:
+        raise HTTPException(403,detail={"code":"location_consent_required","message":"Location consent is required."},headers={"Cache-Control":"no-store"})
+    if not permission:
+        raise HTTPException(403,detail={"code":"location_permission_required","message":"Location permission for this installation is required."},headers={"Cache-Control":"no-store"})
     import base64
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.hazmat.primitives import hashes
@@ -651,7 +657,60 @@ async def get_locations(device_id:UUID,request:Request,response:Response,user:Us
     db.add(ApiAuditLog(request_id=request.state.request_id,action="location.history_read",actor_id=user.id))
     telemetry=(await db.execute(select(DeviceTelemetry).where(DeviceTelemetry.device_id==device_id,DeviceTelemetry.ownership_epoch==owner.epoch,DeviceTelemetry.installation_id.in_(permitted_installations),DeviceTelemetry.observed_at>=cutoff).order_by(desc(DeviceTelemetry.observed_at),desc(DeviceTelemetry.received_at)).limit(1))).scalar_one_or_none()
     is_fresh=lambda observed: 0 <= (now-observed).total_seconds() <= settings.location_stale_after_seconds
-    return {"items":[{"id":str(loc.id),"latitude":lat,"longitude":lon,"accuracy_m":loc.accuracy_m,"observed_at":loc.observed_at,"received_at":loc.received_at,"source":loc.source,"fresh":is_fresh(loc.observed_at)} for loc,lat,lon in rows],"next_cursor":encode_location_cursor(rows[-1][0].observed_at,rows[-1][0].id) if has_more and rows else None,"latest_telemetry":None if not telemetry else {"battery_percent":telemetry.battery_percent,"charging":telemetry.charging,"network_type":telemetry.network_type,"observed_at":telemetry.observed_at,"received_at":telemetry.received_at,"fresh":is_fresh(telemetry.observed_at)},"connection_status":"unknown","server_time":now,"stale_after_seconds":settings.location_stale_after_seconds,"retention_days":retention_days,"max_retention_days":min(settings.location_history_days,7),"history_window_start":cutoff}
+    # A fresh server receipt proves the enrolled phone contacted this service
+    # recently; it is not a live network probe. Stale receipt means no recent
+    # location sync/heartbeat is available, not proof the phone is powered off.
+    connection_status="unknown" if telemetry is None else "online" if is_fresh(telemetry.received_at) else "stale"
+    return {"items":[{"id":str(loc.id),"latitude":lat,"longitude":lon,"accuracy_m":loc.accuracy_m,"observed_at":loc.observed_at,"received_at":loc.received_at,"source":loc.source,"fresh":is_fresh(loc.observed_at)} for loc,lat,lon in rows],"next_cursor":encode_location_cursor(rows[-1][0].observed_at,rows[-1][0].id) if has_more and rows else None,"latest_telemetry":None if not telemetry else {"battery_percent":telemetry.battery_percent,"charging":telemetry.charging,"network_type":telemetry.network_type,"observed_at":telemetry.observed_at,"received_at":telemetry.received_at,"fresh":is_fresh(telemetry.observed_at)},"connection_status":connection_status,"last_contact_at":telemetry.received_at if telemetry else None,"server_time":now,"stale_after_seconds":settings.location_stale_after_seconds,"retention_days":retention_days,"max_retention_days":min(settings.location_history_days,7),"history_window_start":cutoff}
+
+@app.get("/api/v1/devices/{device_id}/locations/{location_id}/address")
+async def get_saved_location_address(device_id:UUID,location_id:UUID,request:Request,response:Response,user:User=Depends(current_user),db:AsyncSession=Depends(db_session)):
+    """Resolve an owner-selected, retained report; never accept arbitrary coordinates."""
+    response.headers["Cache-Control"]="no-store"
+    await rate_limit(request,"saved_location_address",account=str(user.id),device=str(device_id),limit=10,window=3600)
+    # Serialize against account-wide consent withdrawal, as location reads do.
+    await db.scalar(select(User.id).where(User.id==user.id).with_for_update())
+    owner=await db.scalar(select(DeviceOwnership).where(DeviceOwnership.device_id==device_id,DeviceOwnership.user_id==user.id,DeviceOwnership.ended_at.is_(None)).with_for_update())
+    if not owner: raise HTTPException(404,"Resource not found")
+    consent=await db.scalar(select(ConsentRecord.id).where(ConsentRecord.user_id==user.id,ConsentRecord.purpose=="location",ConsentRecord.granted_at.is_not(None),ConsentRecord.revoked_at.is_(None)))
+    if not consent: raise HTTPException(403,detail={"code":"location_consent_required","message":"Location consent was revoked or has not been granted."})
+    permitted=select(DeviceInstallation.id).join(DevicePermission,DevicePermission.installation_id==DeviceInstallation.id).where(DeviceInstallation.device_id==device_id,DeviceInstallation.ownership_id==owner.id,DeviceInstallation.status=="active",DevicePermission.purpose=="location",DevicePermission.granted_at.is_not(None),DevicePermission.revoked_at.is_(None))
+    if not await db.scalar(permitted.limit(1)): raise HTTPException(403,detail={"code":"location_permission_required","message":"An active installation location permission is required."})
+    cutoff=datetime.now(timezone.utc)-timedelta(days=min(max(int(user.location_history_retention_days or 7),1),settings.location_history_days))
+    geometry=cast(Location.point,Geometry(srid=4326))
+    saved=(await db.execute(select(Location,func.ST_Y(geometry).label("latitude"),func.ST_X(geometry).label("longitude")).where(Location.id==location_id,Location.device_id==device_id,Location.ownership_epoch==owner.epoch,Location.installation_id.in_(permitted),Location.observed_at>=cutoff))).first()
+    if not saved: raise HTTPException(404,"Resource not found")
+    loc,latitude,longitude=saved
+    rounded=f"{latitude:.5f}:{longitude:.5f}"
+    cache_key=f"location-address:{digest((settings.location_geocoder_url or 'disabled')+':'+rounded)}"
+    cached=await redis.get(cache_key)
+    if cached:
+        db.add(ApiAuditLog(request_id=request.state.request_id,action="location.address_read",actor_id=user.id))
+        return {"address":cached,"attribution":settings.location_geocoder_attribution,"provider":settings.location_geocoder_url,"approximate":True}
+    if not settings.location_geocoder_url:
+        raise HTTPException(503,detail={"code":"geocoder_unavailable","message":"Address lookup is not configured."})
+    # Public Nominatim is a shared, low-capacity service. Serialize uncached
+    # calls globally to stay at or below one request per second across workers.
+    if not await redis.set("location-address:provider-throttle", "1", nx=True, ex=1):
+        raise HTTPException(429,detail={"code":"geocoder_rate_limited","message":"Address lookup is busy. Try again in a moment."},headers={"Retry-After":"2"})
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=6,follow_redirects=False,trust_env=False,headers={"User-Agent":settings.location_geocoder_user_agent,"Accept":"application/json"}) as client:
+            result=await client.get(settings.location_geocoder_url,params={"format":"jsonv2","lat":latitude,"lon":longitude,"zoom":18,"addressdetails":1})
+        if result.status_code!=200 or len(result.content)>100_000:
+            raise HTTPException(502,detail={"code":"geocoder_unavailable","message":"Address lookup is unavailable right now."})
+        payload=result.json()
+    except HTTPException:
+        raise
+    except Exception:
+        log.warning("saved_location_geocode_failed",device_id=str(device_id))
+        raise HTTPException(502,detail={"code":"geocoder_unavailable","message":"Address lookup is unavailable right now."})
+    address=payload.get("display_name") if isinstance(payload,dict) else None
+    if not isinstance(address,str) or not address.strip() or len(address)>1000:
+        raise HTTPException(404,detail={"code":"address_not_found","message":"No nearby address was found for this report."})
+    await redis.setex(cache_key,86400,address.strip())
+    db.add(ApiAuditLog(request_id=request.state.request_id,action="location.address_read",actor_id=user.id))
+    return {"address":address.strip(),"attribution":settings.location_geocoder_attribution,"provider":settings.location_geocoder_url,"approximate":True}
 
 @app.put("/api/v1/devices/{device_id}/locations/retention")
 async def set_location_retention(device_id:UUID,body:LocationRetentionInput,request:Request,response:Response,user:User=Depends(current_user),db:AsyncSession=Depends(db_session)):

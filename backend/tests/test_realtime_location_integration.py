@@ -54,7 +54,9 @@ def test_realtime_ticket_owner_scope_event_and_consent_revocation(monkeypatch):
         installation_id=enrolled.json()["installation_id"]
         epoch=next(row["ownership_epoch"] for row in client.get("/api/v1/devices",headers=owner).json() if row["id"]==device_id)
         consent_path=f"/api/v1/installations/{installation_id}/consents"
+        permission_path=f"/api/v1/installations/{installation_id}/permissions"
         assert client.post(consent_path,headers=owner,json={"purpose":"location","granted":True}).status_code==200
+        assert client.post(permission_path,headers=owner,json={"purpose":"location","granted":True}).status_code==200
         ticket_path="/api/v1/realtime/location-ticket"
         assert client.post(ticket_path,headers=nonowner,json={"device_id":device_id}).status_code==404
         minted=client.post(ticket_path,headers=owner,json={"device_id":device_id})
@@ -86,6 +88,7 @@ def test_realtime_ticket_owner_scope_event_and_consent_revocation(monkeypatch):
             assert closed, "socket stayed open after consent withdrawal"
 
         assert client.post(consent_path,headers=owner,json={"purpose":"location","granted":True}).status_code==200
+        assert client.post(permission_path,headers=owner,json={"purpose":"location","granted":True}).status_code==200
         owner_ticket=client.post(ticket_path,headers=owner,json={"device_id":device_id})
         assert owner_ticket.status_code==201
         with client.websocket_connect("/api/v1/realtime/locations",headers={"Origin":"http://qa.test"}) as socket:

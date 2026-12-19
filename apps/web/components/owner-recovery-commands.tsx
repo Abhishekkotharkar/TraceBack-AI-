@@ -84,10 +84,10 @@ export default function OwnerRecoveryCommands({ deviceId, platform }: { deviceId
       <div className={styles.notice}>Android app controls only. Ring posts a notification alert; Android notification settings or Do Not Disturb can silence it, and it is not a continuous ringtone. Stop ringing can dismiss that notification, not undo sound already played. Lost Mode cannot override Android’s lock screen, force shutdown, or factory reset. If push is unavailable, the phone may not receive a request before it expires.</div>
       <div className={styles.actions}>
         <button type="button" onClick={() => void send("request_location")} disabled={busy}>Request location</button>
-        <button type="button" onClick={() => void send("ring")} disabled={busy}>Ring</button>
+        <button type="button" onClick={() => void send("ring")} disabled={busy}>Ring device</button>
         <button type="button" onClick={() => void send("stop_ringing")} disabled={busy}>Stop ringing</button>
-        <button type="button" onClick={() => void send("lost_mode_enable")} disabled={busy}>Request Lost Mode</button>
-        <button type="button" onClick={() => void send("lost_mode_disable")} disabled={busy}>End Lost Mode</button>
+        <button type="button" onClick={() => void send("lost_mode_enable")} disabled={busy}>Enable Lost Mode</button>
+        <button type="button" onClick={() => void send("lost_mode_disable")} disabled={busy}>Disable Lost Mode</button>
         <button type="button" onClick={() => void send("complete_recovery")} disabled={busy}>Complete recovery</button>
       </div>
       <div className={styles.messageForm}>

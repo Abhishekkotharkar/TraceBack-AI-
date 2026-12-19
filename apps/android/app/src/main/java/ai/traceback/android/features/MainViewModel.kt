@@ -47,9 +47,10 @@ data class AppUiState(
     val locationSessionMode: LocationSessionMode? = null, val sessionLocation: LocationObservation? = null,
     val recentSessionLocations: List<LocationObservation> = emptyList(),
     val locationSessionError: String? = null, val requestedLocationIntervalMs: Long = 60_000,
-    val automaticLocationUpdatesEnabled: Boolean = true,
+    val automaticLocationUpdatesEnabled: Boolean = false,
     val serverLocations: List<LocationObservation> = emptyList(), val localLocation: LocationObservation? = null,
     val hardware: JSONObject = JSONObject(), val locationConsent: Boolean = false,
+    val locationPermissionGranted: Boolean = false,
     val protectionHealth: JSONObject = JSONObject(), val trustedContactRows: List<String> = emptyList(),
     val pendingContactRows: List<String> = emptyList(), val contactUserIdInput: String = "",
     val contactInvitationIdInput: String = "", val rescueContactIdInput: String = "",
@@ -73,6 +74,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val secure = app.secureStore
     private val api = app.api
     private val keys = DeviceIdentityKeyStore(secure)
+    private var locationAuthorizationGeneration = 0L
     private val mutable = MutableStateFlow(AppUiState(
         signedIn = secure.accessToken() != null,
         userId = secure.userId(),
@@ -301,6 +303,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val session = api.passwordLogin(mutable.value.registrationEmail.trim(), mutable.value.registrationPassword)
         secure.saveSession(session.accessToken, session.refreshToken, session.userId, session.phoneVerified)
         mutable.update { it.copy(signedIn = true, userId = session.userId, profileComplete = true, phoneVerified = session.phoneVerified, registrationPassword = "", confirmRegistrationPassword = "", error = null) }
+        loadDevices()
         onSuccess()
     }
 
@@ -346,12 +349,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadDevices() = runRequest {
+        val owner = mutable.value.userId ?: return@runRequest
         val devices = api.devices().map { DeviceCard(it.id, it.label, it.platform, it.epoch) }
+        if (mutable.value.userId != owner || !mutable.value.signedIn) return@runRequest
         devices.forEach { secure.saveDeviceOwnershipEpoch(it.id, it.epoch) }
         mutable.update { old ->
             val selected = old.selectedDeviceId?.takeIf { id -> devices.any { it.id == id } } ?: devices.firstOrNull()?.id
             val selectedCard = devices.firstOrNull { it.id == selected }
+            val retain = selected != null && selected == old.selectedDeviceId && selectedCard?.epoch == old.selectedOwnershipEpoch
             old.copy(
+                serverLocations = if (retain) old.serverLocations else emptyList(),
+                localLocation = if (retain) old.localLocation else null,
+                location = if (retain) old.location else null,
                 devices = devices,
                 selectedDeviceId = selected,
                 selectedInstallationId = selected?.let(secure::deviceInstallationId),
@@ -360,6 +369,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 result = if (devices.isEmpty()) "No registered devices yet." else null
             )
         }
+        mutable.value.selectedDeviceId?.let { syncLocationPermissionState(it) }
         val first = mutable.value.devices.firstOrNull()
         if (first != null && mutable.value.selectedInstallationId == null) selectDevice(first.id)
         mutable.value.selectedDeviceId?.let { deviceId -> runCatching { syncCommandsForLocalInstallation(deviceId) } }
@@ -374,6 +384,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val epoch = mutable.value.devices.firstOrNull { it.id == id }?.epoch ?: secure.deviceOwnershipEpoch(id) ?: 1
         secure.saveDeviceOwnershipEpoch(id, epoch)
         mutable.update { it.copy(selectedInstallationId = install, selectedOwnershipEpoch = epoch, locationConsent = secure.hasLocationConsent(id)) }
+        syncLocationPermissionState(id)
         refreshQueue()
     }
 
@@ -455,16 +466,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setConsent(purpose: String, granted: Boolean) = runRequest {
-        val installation = mutable.value.selectedInstallationId ?: error("Register this installation first.")
+        val requested = mutable.value
+        val installation = requested.selectedInstallationId ?: error("Register this installation first.")
         api.consent(installation, purpose, granted)
         if (purpose == "location") {
-            mutable.value.selectedDeviceId?.let { deviceId -> secure.setLocationConsent(deviceId, granted) }
+            locationAuthorizationGeneration++
+            requested.selectedDeviceId?.let { deviceId -> secure.setLocationConsent(deviceId, granted) }
             if (!granted) {
                 app.eventQueue.purgeLocations()
                 if (LocationSessionState.state.value.mode == LocationSessionMode.CLOUD) stopLocationSession()
             }
         }
-            mutable.update { it.copy(locationConsent = if (purpose == "location") granted else it.locationConsent, result = if (granted) "Permission consent recorded." else "Consent withdrawn; queued location evidence was removed.", error = null) }
+        mutable.update { current ->
+            if (current.userId != requested.userId) return@update current
+            current.copy(
+                locationConsent = if (purpose == "location" && current.selectedDeviceId == requested.selectedDeviceId) granted else current.locationConsent,
+                serverLocations = if (purpose == "location" && !granted) emptyList() else current.serverLocations,
+                localLocation = if (purpose == "location" && !granted) null else current.localLocation,
+                location = if (purpose == "location" && !granted) null else current.location,
+                result = if (granted) "Permission consent recorded." else "Consent withdrawn; queued location evidence was removed.",
+                error = null
+            )
+        }
         refreshQueue()
     }
 
@@ -599,6 +622,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         require(granted) { "Allow location access from Permission Settings before requesting a location." }
         val device = mutable.value.selectedDeviceId ?: error("Register and select a device first.")
         require(mutable.value.locationConsent && secure.hasLocationConsent(device)) { "Enable and record location consent before collecting a location." }
+        syncLocationPermissionState(device)
         val fix = LocationCapture(context).current() ?: error("Location is unavailable right now.")
         val epoch = mutable.value.selectedOwnershipEpoch ?: secure.deviceOwnershipEpoch(device) ?: error("Refresh this device's ownership before reporting location.")
         val report = SignedLocationReport.create(context, secure, keys, device, epoch, fix)
@@ -614,6 +638,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (failure: Throwable) {
             if (failure is ApiFailure && failure.status in 400..499 && failure.status != 408 && failure.status != 429) {
                 app.eventQueue.mark(id, "rejected_server")
+                val message = reconcileLocationAuthorizationDenied(device, failure)
+                if (message != null) throw ApiFailure(failure.status, message, failure.code)
                 throw failure
             }
             enqueueLocationSync(context)
@@ -622,14 +648,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshQueue()
     }
 
-    fun loadLocations() = runRequest { loadLocationsForSelectedDevice() }
+    fun loadLocations() = runRequest {
+        mutable.update { it.copy(serverLocations = emptyList()) }
+        mutable.value.selectedDeviceId?.let { syncLocationPermissionState(it) }
+        loadLocationsForSelectedDevice()
+    }
+
+    fun syncLocationPermission() = runRequest {
+        mutable.value.selectedDeviceId?.let { syncLocationPermissionState(it) }
+    }
+
+    private suspend fun syncLocationPermissionState(deviceId: String) {
+        val installationId = secure.deviceInstallationId(deviceId) ?: return
+        val context = getApplication<Application>()
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        api.reportLocationPermission(installationId, granted)
+        mutable.update { current ->
+            if (current.selectedDeviceId == deviceId) current.copy(locationPermissionGranted = granted) else current
+        }
+    }
+
+    private fun reconcileLocationAuthorizationDenied(deviceId: String, failure: ApiFailure): String? {
+        val message = locationAuthorizationRecoveryMessage(failure.code) ?: return null
+        val context = getApplication<Application>()
+        val consentDenied = failure.code == "location_consent_required"
+        if (mutable.value.selectedDeviceId == deviceId) locationAuthorizationGeneration++
+        if (consentDenied) secure.setLocationConsent(deviceId, false)
+        LocationSessionPreferences.setCloudReportingEnabled(context, false)
+        app.eventQueue.purgeLocations()
+        val cloudSession = LocationSessionState.state.value.mode == LocationSessionMode.CLOUD
+        if (cloudSession) {
+            LocationSessionState.authorizationRevoked(message)
+            stopLocationSession()
+        }
+        mutable.update { current ->
+            if (current.selectedDeviceId != deviceId) current
+            else current.copy(
+                locationConsent = if (consentDenied) false else current.locationConsent,
+                locationPermissionGranted = if (failure.code == "location_permission_required") false else current.locationPermissionGranted,
+                serverLocations = emptyList(),
+                localLocation = null,
+                location = null,
+                automaticLocationUpdatesEnabled = automaticLocationUpdatesEnabled(
+                    LocationAutoPreferences.isEnabled(context), false
+                ),
+                locationSessionError = if (cloudSession) message else current.locationSessionError
+            )
+        }
+        refreshQueue()
+        return message
+    }
 
     private suspend fun loadLocationsForSelectedDevice() {
         val device = mutable.value.selectedDeviceId ?: run {
             mutable.update { it.copy(serverLocations = emptyList()) }
             return
         }
-        val response = api.locations(device)
+        val requested = mutable.value
+        val requestGeneration = locationAuthorizationGeneration
+        val response = try {
+            api.locations(device)
+        } catch (failure: ApiFailure) {
+            if (requestGeneration != locationAuthorizationGeneration) return
+            val message = reconcileLocationAuthorizationDenied(device, failure)
+            if (message != null) throw ApiFailure(failure.status, message, failure.code)
+            throw failure
+        }
         val rows = response.optJSONArray("items")
         val locations = (0 until (rows?.length() ?: 0)).mapNotNull { index ->
             val row = rows?.optJSONObject(index) ?: return@mapNotNull null
@@ -641,8 +726,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }.getOrNull()
         }
-        val local = mutable.value.localLocation?.takeUnless { pending -> locations.any { it.observedAt == pending.observedAt } }
-        mutable.update { it.copy(serverLocations = locations, localLocation = local) }
+        val current = mutable.value
+        if (requestGeneration != locationAuthorizationGeneration || !current.signedIn || current.userId != requested.userId ||
+            current.selectedDeviceId != device || current.selectedOwnershipEpoch != requested.selectedOwnershipEpoch) return
+        // This successful read is the server's consent decision; it only repairs the
+        // on-device cache and never creates a consent or OS permission grant.
+        secure.setLocationConsent(device, true)
+        mutable.update { latest ->
+            if (requestGeneration != locationAuthorizationGeneration || !latest.signedIn || latest.userId != requested.userId ||
+                latest.selectedDeviceId != device || latest.selectedOwnershipEpoch != requested.selectedOwnershipEpoch) return@update latest
+            val local = latest.localLocation?.takeUnless { pending -> locations.any { it.observedAt == pending.observedAt } }
+            latest.copy(serverLocations = locations, localLocation = local, locationConsent = true)
+        }
     }
 
     fun refreshQueue() {
@@ -801,9 +896,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         "Can't reach TraceBack. Check this phone's Wi-Fi or mobile data, then try again."
                     else -> failure.message ?: "Request failed. Check your connection and try again."
                 }
-                mutable.update { it.copy(error = message) }
+                if (requiresSignInAfterFailure(failure)) expireLocalSession(message)
+                else mutable.update { it.copy(error = message) }
             } finally { mutable.update { it.copy(busy = false) } }
         }
+    }
+
+    private fun expireLocalSession(message: String) {
+        val context = getApplication<Application>()
+        LocationSessionPreferences.setCloudReportingEnabled(context, false)
+        LocationAutoPreferences.setEnabled(context, false)
+        if (LocationSessionState.state.value.running || LocationSessionState.state.value.starting) {
+            runCatching { stopLocationSession() }
+        }
+        app.eventQueue.purgeLocations()
+        val old = mutable.value
+        secure.clearSession()
+        mutable.value = AppUiState(
+            phone = "",
+            hardware = old.hardware,
+            appPinConfigured = secure.appPinConfigured(),
+            batteryGuardianEnabled = old.batteryGuardianEnabled,
+            batteryGuardianThreshold = old.batteryGuardianThreshold,
+            error = message
+        )
     }
     private suspend fun verifyMfaStepUpIfConfigured() {
         if (mutable.value.protectionHealth.optBoolean("mfa_enabled", false)) {
@@ -820,3 +936,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try { api.verifyMfa(code) } finally { mutable.update { it.copy(mfaCode = "") } }
     }
 }
+
+internal fun requiresSignInAfterFailure(failure: Throwable): Boolean =
+    failure is ApiFailure && failure.code == "session_expired"

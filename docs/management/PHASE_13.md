@@ -4,7 +4,7 @@
 **Scope:** Security review, runnable verification, integration/deployment preparation, privacy and store-readiness review.
 **Authorization:** Review and local fixes are authorized. Production deployment and app publication are not.
 
-**Requirement coverage:** TB-032, TB-033, TB-035, TB-037, TB-038, TB-039, TB-040, TB-041, TB-054. Acceptance definitions remain in [REQUIREMENTS.md](../../REQUIREMENTS.md).
+**Requirement coverage:** TB-032, TB-033, TB-035, TB-037, TB-038, TB-039, TB-040, TB-041, TB-054, TB-055. Acceptance definitions remain in [REQUIREMENTS.md](../../REQUIREMENTS.md).
 
 Phase 13 does not close earlier phases. The [canonical requirements](../../REQUIREMENTS.md) remain the only normative feature/acceptance register. This phase records which existing requirements have evidence, which are blocked, and why.
 

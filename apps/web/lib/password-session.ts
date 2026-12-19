@@ -1,3 +1,4 @@
+import { clearLocalView } from "./qa-config";
 import { NextRequest, NextResponse } from "next/server";
 import { trustedRequestOrigin } from "./request-origin";
 
@@ -21,13 +22,21 @@ export async function passwordSession(req: NextRequest, registering: boolean) {
     });
     if (!upstream.ok) {
       if (upstream.status === 429) return reply("Too many requests. Try again later.", 429);
-      return reply(registering ? "Account creation failed. Check your details." : "Sign-in failed. Check your email and password.", upstream.status);
+      const message = registering
+        ? "Account creation failed. Check your details."
+        : upstream.status === 401
+          ? "Email or password is incorrect."
+          : upstream.status >= 500
+            ? "Sign-in service is temporarily unavailable. Try again shortly."
+            : "Sign-in could not be completed. Check your account details.";
+      return reply(message, upstream.status);
     }
     const session = await upstream.json();
     if (typeof session.access_token !== "string" || typeof session.refresh_token !== "string")
       return reply("Invalid account service response.", 502);
     const res = NextResponse.json({ signed_in: true }, { headers: { "Cache-Control": "no-store" } });
     const options = { httpOnly: true, secure: process.env.NODE_ENV === "production" };
+    clearLocalView(res);
     res.cookies.set("traceback_access", session.access_token, { ...options, sameSite: "lax", path: "/", maxAge: 600 });
     res.cookies.set("traceback_refresh", session.refresh_token, { ...options, sameSite: "strict", path: "/api", maxAge: 2592000 });
     return res;

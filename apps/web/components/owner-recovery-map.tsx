@@ -12,7 +12,7 @@ export type RecoveryMapPoint = {
 
 type MapState = "idle" | "loading" | "ready" | "error";
 
-const LIGHT_STYLE_URL = process.env.NEXT_PUBLIC_TRACEBACK_MAP_STYLE_LIGHT || "https://tiles.openfreemap.org/styles/positron";
+const LIGHT_STYLE_URL = process.env.NEXT_PUBLIC_TRACEBACK_MAP_STYLE_LIGHT || "https://tiles.openfreemap.org/styles/liberty";
 const DARK_STYLE_URL = process.env.NEXT_PUBLIC_TRACEBACK_MAP_STYLE_DARK || "https://tiles.openfreemap.org/styles/dark";
 const PROVIDER_NAME = process.env.NEXT_PUBLIC_TRACEBACK_MAP_PROVIDER_NAME || "OpenFreeMap";
 
@@ -33,7 +33,7 @@ function historyFeatures(points: RecoveryMapPoint[]) {
   const ordered = [...points].filter((point) => Number.isFinite(point.latitude) && Number.isFinite(point.longitude))
     .sort((a, b) => Date.parse(a.observed_at || "") - Date.parse(b.observed_at || ""));
   const features: GeoJSON.Feature[] = ordered.map((point, index) => ({
-    type: "Feature", properties: { role: index === 0 ? "start" : index === ordered.length - 1 ? "end" : "recorded-fix" },
+    type: "Feature", properties: { role: ordered.length === 1 ? "last-known" : index === 0 ? "first-recorded" : index === ordered.length - 1 ? "last-known" : "recorded-fix" },
     geometry: { type: "Point", coordinates: [point.longitude, point.latitude] },
   }));
   if (ordered.length > 1) features.unshift({
@@ -80,7 +80,8 @@ export default function OwnerRecoveryMap({ point, history = [], fullscreen = fal
   const historyRef = useRef(history);
   pointRef.current = point;
   historyRef.current = history;
-  const [tilesAllowed, setTilesAllowed] = useState(false);
+  const tilesAllowed = true;
+  const [retryGeneration, setRetryGeneration] = useState(0);
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [perspective, setPerspective] = useState(false);
   const [mapState, setMapState] = useState<MapState>("idle");
@@ -108,6 +109,7 @@ export default function OwnerRecoveryMap({ point, history = [], fullscreen = fal
     let map: import("maplibre-gl").Map | null = null;
     let styleLoaded = false;
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
+    let animationFrame: number | undefined;
     setMapState("loading");
     setMapError("");
 
@@ -170,8 +172,8 @@ export default function OwnerRecoveryMap({ point, history = [], fullscreen = fal
           paint: { "circle-radius": 5, "circle-color": ["match", ["get", "role"], "start", "#35a66f", "end", "#d85151", "#118d91"], "circle-stroke-width": 2, "circle-stroke-color": "#fff" },
         });
         if (!map.getLayer("traceback-history-labels")) map.addLayer({
-          id: "traceback-history-labels", type: "symbol", source: "traceback-history", filter: ["in", ["get", "role"], ["literal", ["start", "end"]]],
-          layout: { "text-field": ["case", ["==", ["get", "role"], "start"], "Start", "End"], "text-offset": [0, 1.2], "text-size": 12 },
+          id: "traceback-history-labels", type: "symbol", source: "traceback-history", filter: ["in", ["get", "role"], ["literal", ["first-recorded", "last-known"]]],
+          layout: { "text-field": ["case", ["==", ["get", "role"], "first-recorded"], "First recorded", "Last Known Location"], "text-offset": [0, 1.2], "text-size": 12 },
           paint: { "text-color": "#17313d", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
         });
       };
@@ -179,6 +181,20 @@ export default function OwnerRecoveryMap({ point, history = [], fullscreen = fal
       map.on("style.load", () => {
         styleLoaded = true;
         syncLocationLayers();
+        let lastFrame = 0;
+        const animateMarker = (time: number) => {
+          if (cancelled || !map || !map.getLayer("traceback-location-halo")) return;
+          if (time - lastFrame >= 90) {
+            const phase = (time % 1800) / 1800;
+            map.setPaintProperty("traceback-location-halo", "circle-radius", 11 + phase * 15);
+            map.setPaintProperty("traceback-location-halo", "circle-opacity", 0.30 * (1 - phase));
+            lastFrame = time;
+          }
+          animationFrame = requestAnimationFrame(animateMarker);
+        };
+        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          animationFrame = requestAnimationFrame(animateMarker);
+        }
         if (loadTimer) clearTimeout(loadTimer);
         setMapState("ready");
       });
@@ -206,11 +222,12 @@ export default function OwnerRecoveryMap({ point, history = [], fullscreen = fal
 
     return () => {
       cancelled = true;
+      if (animationFrame !== undefined) cancelAnimationFrame(animationFrame);
       if (loadTimer) clearTimeout(loadTimer);
       map?.remove();
       if (mapRef.current === map) mapRef.current = null;
     };
-  }, [tilesAllowed, styleUrl, validPoint]);
+  }, [tilesAllowed, retryGeneration, styleUrl, validPoint]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -241,23 +258,19 @@ export default function OwnerRecoveryMap({ point, history = [], fullscreen = fal
 
   return <section className={`${styles.shell} ${fullscreen ? styles.fullscreen : ""}`} aria-labelledby="recovery-map-title">
     <div className={styles.heading}>
-      <div><h3 id="recovery-map-title">Saved device location</h3><p>Only server-recorded fixes are shown. The dashed connector is a visual aid, not a verified route.</p></div>
-      {tilesAllowed && <div className={styles.actions}>
+      <div><h3 id="recovery-map-title">Saved device location</h3><p>{history.length === 1 ? "Last Known Location · one server-recorded observation; not a live fix." : "Only server-recorded fixes are shown. The dashed connector is a visual aid, not a verified route."}</p></div>
+      <div className={styles.actions}>
         <button type="button" className={styles.controlButton} aria-label="Center on selected device" onClick={focusSelectedDevice}>Center device</button>
         <button type="button" className={styles.controlButton} aria-pressed={theme === "dark"} onClick={() => setTheme((current) => current === "light" ? "dark" : "light")}>{theme === "light" ? "Dark map" : "Light map"}</button>
         <button type="button" className={styles.controlButton} aria-pressed={perspective} onClick={() => setPerspective((current) => !current)}>{perspective ? "2D view" : "Tilt view"}</button>
-      </div>}
+      </div>
     </div>
 
-    {!tilesAllowed ? <div className={styles.disclosure}>
-      <p>Map tiles load from {PROVIDER_NAME}. Tile requests reveal the viewed map area and your browser&apos;s network address to that provider. TraceBack does not add your account or device ID to tile requests. The accuracy circle shows uncertainty, not an exact search boundary.</p>
-      <button type="button" className={styles.loadButton} onClick={() => { setTilesAllowed(true); setMapState("loading"); }}>Load map tiles</button>
-    </div> : <>
-      <div ref={containerRef} className={styles.map} role="application" aria-label={`Map showing the selected device's last server-reported location near ${coordinateDescription}`} />
-      {mapState === "loading" && <div className={styles.status} role="status">Loading map…</div>}
-      {mapState === "error" && <div className={styles.error} role="alert">{mapError || "The map is unavailable. Report time and accuracy remain available."}<button type="button" onClick={() => { setTilesAllowed(false); setMapState("idle"); setMapError(""); }}>Try again</button></div>}
-      {mapState === "ready" && mapError && <p className={styles.warning} role="status">{mapError}</p>}
-      <p className={styles.providerNote}>Map imagery and attribution are provided by {PROVIDER_NAME}. The perspective control tilts the map; it does not add terrain elevation.</p>
-    </>}
+    <div ref={containerRef} className={styles.map} role="application" aria-label={`Map showing the selected device's last server-reported location near ${coordinateDescription}`} />
+    <p className={styles.providerNote}>Map tiles load automatically from {PROVIDER_NAME}. Tile requests reveal the viewed area and your browser&apos;s network address to the provider. TraceBack does not add your account or device ID to tile requests. The animated marker stays on the saved observation; its accuracy circle shows uncertainty, not an exact search boundary. Map imagery and attribution are provided by {PROVIDER_NAME}.</p>
+    {mapState === "loading" && <div className={styles.status} role="status">Loading map…</div>}
+    {mapState === "error" && <div className={styles.error} role="alert">{mapError || "The map is unavailable. Report time and accuracy remain available below."}<button type="button" onClick={() => { setMapError(""); setMapState("loading"); setRetryGeneration((generation) => generation + 1); }}>Try again</button></div>}
+    {mapState === "ready" && mapError && <p className={styles.warning} role="status">{mapError}</p>}
+    <p className={styles.providerNote}>The perspective control tilts the map; it does not add terrain elevation.</p>
   </section>;
 }

@@ -4,6 +4,8 @@
 !.env.example
 !.env.database.example
 confidential/
+competition_evidence/
+**/.next-release-*/
 **/secrets/
 **/node_modules/
 **/.next/

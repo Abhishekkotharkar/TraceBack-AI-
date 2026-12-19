@@ -67,7 +67,13 @@ export default function LoginForm({ allowLocalQa }: { allowLocalQa: boolean }) {
         body: JSON.stringify(challenge ? { challenge_id: challenge.challenge_id, code: otp } : { phone: otpPhone }),
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Request failed.");
+      if (!response.ok) {
+        const retryAfter = Number(response.headers.get("Retry-After"));
+        const wait = Number.isFinite(retryAfter) && retryAfter > 0
+          ? ` Try again in about ${retryAfter < 60 ? `${retryAfter} seconds` : `${Math.ceil(retryAfter / 60)} minutes`}.`
+          : "";
+        throw new Error(`${data.error || data.detail || "Request failed."}${response.status === 429 ? wait : ""}`);
+      }
       if (challenge) window.location.assign(await recoveryDestination());
       else setChallenge(data as Challenge);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Verification request failed."); }
@@ -86,6 +92,11 @@ export default function LoginForm({ allowLocalQa }: { allowLocalQa: boolean }) {
         <button className={mode === "otp" ? styles.activeTab : ""} onClick={() => { setMode("otp"); setGuestMode(false); setChallenge(null); setError(""); }}>Phone OTP</button>
       </nav>
 
+      {allowLocalQa && <aside className={styles.qaNotice} role="note" aria-label="Local QA account notice">
+        <strong>Local test sign-in</strong>
+        <span>This page uses the isolated local QA account store. A live website account is separate; create a local test account here before signing in on localhost.</span>
+      </aside>}
+
       {guestMode && mode === "login" && <div className={styles.guest}><strong>Helping someone recover a phone?</strong><span>The owner must sign in with their own account. A helper cannot use this page to view devices or locations without the owner’s authentication.</span></div>}
 
       {mode !== "otp" ? <form onSubmit={submitPassword} className={styles.form}>
@@ -96,7 +107,7 @@ export default function LoginForm({ allowLocalQa }: { allowLocalQa: boolean }) {
         {mode === "register" && <label>Confirm password<input type="password" autoComplete="new-password" required minLength={12} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></label>}
         <button className={styles.primary} disabled={busy}>{busy ? "Please wait…" : mode === "register" ? "Create account" : guestMode ? "Continue as phone owner" : "Sign in securely"}</button>
       </form> : <form onSubmit={submitOtp} className={styles.form}>
-        {!challenge ? <label>Mobile number<input type="tel" autoComplete="tel" required pattern="\+[1-9][0-9]{7,14}" placeholder="+919876543210" value={otpPhone} onChange={(event) => setOtpPhone(event.target.value)} /></label> : <><label>Six-digit code<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" value={otp} onChange={(event) => setOtp(event.target.value)} /></label>{challenge.development_code && <p role="status" className={styles.note}>Development code supplied by the configured local API: {challenge.development_code}</p>}</>}
+        {!challenge ? <label>Mobile number<input type="tel" autoComplete="tel" required pattern="\+[1-9][0-9]{7,14}" placeholder="+919876543210" value={otpPhone} onChange={(event) => setOtpPhone(event.target.value)} /></label> : <><label>Six-digit code<input inputMode="numeric" autoComplete="one-time-code" required pattern="[0-9]{6}" value={otp} onChange={(event) => setOtp(event.target.value)} /></label><p role="status" className={styles.note}>The request was accepted. Check your SMS inbox; carrier delivery is not confirmed by this message.</p>{challenge.development_code && <p role="status" className={styles.note}>Development code supplied by the configured local API: {challenge.development_code}</p>}</>}
         <button className={styles.primary} disabled={busy}>{busy ? "Please wait…" : challenge ? "Verify and continue" : "Send verification code"}</button>
       </form>}
 

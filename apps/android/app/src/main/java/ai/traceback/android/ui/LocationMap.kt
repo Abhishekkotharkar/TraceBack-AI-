@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -24,8 +27,10 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -54,10 +59,42 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+private const val TILE_DISCLOSURE_PREFERENCES = "map_tile_disclosure"
+private const val ACCEPTED_STYLE_URL = "accepted_style_url"
 
 @Composable
 fun LocationMap(observations: List<LocationObservation>, modifier: Modifier = Modifier, height: Dp? = 340.dp) {
     val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences(TILE_DISCLOSURE_PREFERENCES, Context.MODE_PRIVATE) }
+    val accepted = remember(preferences) { mutableStateOf(preferences.getString(ACCEPTED_STYLE_URL, null) == STYLE_URL) }
+    val mapModifier = modifier.fillMaxWidth().then(if (height != null) Modifier.height(height) else Modifier.fillMaxSize())
+
+    // The MapView may fetch style, glyph and tile URLs during construction. Keep it
+    // out of composition until the owner has accepted this exact provider/style.
+    if (!accepted.value) {
+        Box(mapModifier, contentAlignment = Alignment.Center) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        if (observations.isEmpty()) "Map is off" else "Location report available",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        "Map tiles use OpenFreeMap (tiles.openfreemap.org). Loading the map shares the viewed area with this provider. Your TraceBack account and device ID are not added to tile requests.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Button(onClick = {
+                        preferences.edit().putString(ACCEPTED_STYLE_URL, STYLE_URL).apply()
+                        accepted.value = true
+                    }) { Text("Load map tiles") }
+                }
+            }
+        }
+        return
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentMap = remember { mutableStateOf<MapLibreMap?>(null) }
     val mapView = remember(context) { createMapView(context) { map -> currentMap.value = map } }
@@ -86,7 +123,7 @@ fun LocationMap(observations: List<LocationObservation>, modifier: Modifier = Mo
         currentMap.value?.let { map -> renderReports(map, observations) }
     }
 
-    Box(modifier.fillMaxWidth().then(if (height != null) Modifier.height(height) else Modifier.fillMaxSize())) {
+    Box(mapModifier) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
         Surface(
             modifier = Modifier.align(androidx.compose.ui.Alignment.CenterEnd).padding(12.dp),

@@ -14,7 +14,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.util.UUID
 
-data class ApiFailure(val status: Int, override val message: String) : IOException(message)
+data class ApiFailure(val status: Int, override val message: String, val code: String? = null) : IOException(message)
 data class ApiSession(val accessToken: String, val refreshToken: String, val userId: String, val profileComplete: Boolean, val phoneVerified: Boolean?)
 data class ApiDevice(val id: String, val label: String, val platform: String, val epoch: Int = 1)
 data class Enrollment(val deviceId: String, val installationId: String, val ownershipId: String, val challengeId: String, val challenge: String)
@@ -59,6 +59,8 @@ class ApiClient(private val secureStore: SecureStore, baseUrl: String = BuildCon
     suspend fun passport(deviceId: String): JSONObject = call("GET", "api/v1/devices/$deviceId/passport")
     suspend fun consent(installationId: String, purpose: String, granted: Boolean): JSONObject =
         call("POST", "api/v1/installations/$installationId/consents", JSONObject().put("purpose", purpose).put("granted", granted))
+    suspend fun reportLocationPermission(installationId: String, granted: Boolean): JSONObject =
+        call("POST", "api/v1/installations/$installationId/permissions", JSONObject().put("purpose", "location").put("granted", granted))
     suspend fun registerImei(deviceId: String, imei: String): JSONObject =
         call("POST", "api/v1/devices/$deviceId/identifiers/imei", JSONObject().put("imei", imei))
     suspend fun uploadLocation(deviceId: String, payload: JSONObject): JSONObject = call("POST", "api/v1/devices/$deviceId/locations", payload)
@@ -106,10 +108,26 @@ class ApiClient(private val secureStore: SecureStore, baseUrl: String = BuildCon
     private suspend fun call(method: String, path: String, body: JSONObject? = null, authenticated: Boolean = true): JSONObject = withContext(Dispatchers.IO) {
         val first = execute(method, path, body, if (authenticated) secureStore.accessToken() else null)
         if (first.code != 401 || !authenticated) return@withContext first.readJson()
-        val refresh = secureStore.refreshToken() ?: throw ApiFailure(401, "Sign in again to continue.")
-        val session = execute("POST", "api/v1/auth/refresh", JSONObject().put("refresh_token", refresh), null).readJson()
+        val refresh = secureStore.refreshToken()
+        if (refresh.isNullOrBlank()) {
+            secureStore.clearSession()
+            throw ApiFailure(401, "Your session expired or is no longer valid. Sign in again.", "session_expired")
+        }
+        val session = try {
+            execute("POST", "api/v1/auth/refresh", JSONObject().put("refresh_token", refresh), null).readJson()
+        } catch (failure: ApiFailure) {
+            if (!shouldDiscardSessionAfterRefresh(failure.status)) throw failure
+            secureStore.clearSession()
+            throw ApiFailure(401, "Your session expired or is no longer valid. Sign in again.", "session_expired")
+        }
         secureStore.saveSession(session.getString("access_token"), session.getString("refresh_token"), session.optString("user_id", secureStore.userId().orEmpty()), if (session.has("phone_verified")) session.optBoolean("phone_verified") else secureStore.phoneVerified())
-        execute(method, path, body, secureStore.accessToken()).readJson()
+        try {
+            execute(method, path, body, secureStore.accessToken()).readJson()
+        } catch (failure: ApiFailure) {
+            if (!shouldDiscardSessionAfterRefresh(failure.status)) throw failure
+            secureStore.clearSession()
+            throw ApiFailure(401, "Your session expired or is no longer valid. Sign in again.", "session_expired")
+        }
     }
 
     private fun execute(method: String, path: String, body: JSONObject?, token: String?): okhttp3.Response {
@@ -128,10 +146,17 @@ class ApiClient(private val secureStore: SecureStore, baseUrl: String = BuildCon
             if (payload.trimStart().startsWith("[")) JSONObject().put("__array", JSONArray(payload)) else JSONObject()
         }
         if (code !in 200..299) {
-            val message = obj.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
+            val error = obj.optJSONObject("error")
+            val detail = obj.optJSONObject("detail")
+            val failureCode = detail?.optString("code")?.takeIf(String::isNotBlank)
+                ?: error?.optString("code")?.takeIf(String::isNotBlank)
+            val message = error?.optString("message")?.takeIf(String::isNotBlank)
+                ?: detail?.optString("message")?.takeIf(String::isNotBlank)
                 ?: obj.optString("detail").takeIf(String::isNotBlank) ?: "Request failed ($code)."
-            throw ApiFailure(code, message)
+            throw ApiFailure(code, message, failureCode)
         }
         return obj
     }
 }
+
+internal fun shouldDiscardSessionAfterRefresh(status: Int): Boolean = status == 401

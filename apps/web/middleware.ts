@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { trustedRequestOrigin } from "./lib/request-origin";
+import { localQaPortalEnabled, QA_VIEW_COOKIE } from "./lib/qa-config";
 
 const protectedPrefixes = [
   "/admin", "/dashboard", "/devices", "/passport", "/history", "/lost-mode",
@@ -60,7 +61,8 @@ export function middleware(req: NextRequest) {
       headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
     }));
   }
-  if (isProtectedPath(req.nextUrl.pathname) && !req.cookies.has("traceback_access")) {
+  const localView = (path === "/location" || path === "/history") && localQaPortalEnabled() && req.cookies.get(QA_VIEW_COOKIE)?.value === "1";
+  if (isProtectedPath(req.nextUrl.pathname) && !req.cookies.has("traceback_access") && !localView) {
     const origin = trustedRequestOrigin(req);
     if (!origin) return applySecurityHeaders(new NextResponse("Web origin is not configured for this host.", {
       status: process.env.NODE_ENV === "production" ? 503 : 400,

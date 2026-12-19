@@ -14,6 +14,17 @@ test("one recovery portal offers owner sign-in and registration", async ({ page 
   await expect(page.getByLabel("Mobile number")).toBeVisible();
 });
 
+test("failed password sign-in shows a clear message and keeps the email for correction", async ({ page }) => {
+  await page.route("**/api/auth/password", (route) => route.fulfill({ status: 401, json: { error: "Email or password is incorrect." } }));
+  await page.goto("/login");
+  await page.getByLabel("Email address").fill("login-check@example.invalid");
+  await page.getByLabel("Password").fill("synthetic-invalid-password");
+  await page.getByRole("button", { name: "Sign in securely" }).click();
+  await expect(page.locator('p[role="alert"]')).toHaveText("Email or password is incorrect.");
+  await expect(page.getByLabel("Email address")).toHaveValue("login-check@example.invalid");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
 test("public demo is isolated, clearly synthetic, and uses no account or API", async ({ page, context }) => {
   const apiRequests: string[] = [];
   page.on("request", (request) => {
@@ -56,11 +67,11 @@ test("single location portal requires owner authentication before showing device
   await expect(page.getByText("Registered devices")).toHaveCount(0);
 });
 
-test("owner map asks before loading tiles and renders only the mocked API report", async ({ page }) => {
+test("owner map loads tiles automatically and renders only the mocked API report", async ({ page }) => {
   await page.route("**/api/devices", (route) => route.fulfill({ json: [{ id: "5d9e9c92-a5cb-4b9c-b20f-45e305770ef2", label: "QA test phone", platform: "android" }] }));
   await page.route("**/api/locations?*", (route) => route.fulfill({ json: { items: [{ id: "a0000000-0000-4000-8000-000000000001", latitude: 37.7749, longitude: -122.4194, accuracy_m: 35, observed_at: "2026-12-08T10:00:00Z", received_at: "2026-12-08T10:00:03Z", fresh: false }], latest_telemetry: null, retention_days: 7 } }));
   const styleRequests: string[] = [];
-  await page.route("https://tiles.openfreemap.org/styles/positron**", async (route) => {
+  await page.route("https://tiles.openfreemap.org/styles/liberty**", async (route) => {
     styleRequests.push(route.request().url());
     await route.fulfill({ json: { version: 8, name: "test style", sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#eaf0f1" } }] } });
   });
@@ -70,10 +81,8 @@ test("owner map asks before loading tiles and renders only the mocked API report
   await expect(page.getByRole("heading", { name: "Find your phone", exact: true })).toBeVisible();
   await expect(page.getByText("Last seen", { exact: true })).toBeVisible();
   await expect(page.getByText("Accuracy ±35 m", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Load map tiles" })).toBeVisible();
-  expect(styleRequests).toHaveLength(0);
-
-  await page.getByRole("button", { name: "Load map tiles" }).click();
+  await expect(page.getByText(/Last Known Location · one server-recorded observation/)).toBeVisible();
+  await expect(page.getByText(/Map tiles load automatically from OpenFreeMap/)).toBeVisible();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({ timeout: 15000 });
   await expect(page.getByRole("button", { name: "Center on selected device" })).toBeVisible();
   expect(styleRequests).toHaveLength(1);
@@ -88,7 +97,6 @@ test("owner with no server report sees Not synced and no map marker", async ({ p
   await setSyntheticOwnerSession(page);
   await page.goto("/location");
   await expect(page.getByText("Not synced")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Load map tiles" })).toHaveCount(0);
   await expect(page.locator(".maplibregl-canvas")).toHaveCount(0);
 });
 
@@ -107,6 +115,11 @@ test("protected owner route redirects unauthenticated visitors", async ({ page }
   const locationDestination = new URL(locationResponse.headers().location, locationResponse.url());
   expect(locationDestination.origin).toBe(new URL(locationResponse.url()).origin);
   expect(locationDestination.pathname).toBe("/login");
+  const historyResponse = await page.request.get("/history", { maxRedirects: 0 });
+  expect(historyResponse.status()).toBe(307);
+  const historyDestination = new URL(historyResponse.headers().location, historyResponse.url());
+  expect(historyDestination.origin).toBe(new URL(historyResponse.url()).origin);
+  expect(historyDestination.pathname).toBe("/login");
 });
 
 test("admin entry uses the same login and exposes no anonymous admin data", async ({ request, page }) => {
@@ -175,34 +188,66 @@ test("OTP verify rejects malformed challenges", async ({ request }) => {
 });
 
 const ownerDevice = { id: "5d9e9c92-a5cb-4b9c-b20f-45e305770ef2", label: "Owner phone", platform: "android" };
-const savedPoint = { latitude: 1.5, longitude: 12.5, accuracy_m: 32, observed_at: "2026-12-08T10:00:00Z", received_at: "2026-12-08T10:00:04Z", source: "fused", fresh: false };
+const savedPoint = { id: "a0000000-0000-4000-8000-000000000001", latitude: 1.5, longitude: 12.5, accuracy_m: 32, observed_at: "2026-12-08T10:00:00Z", received_at: "2026-12-08T10:00:04Z", source: "fused", fresh: false };
 
 async function setSyntheticOwnerSession(page: import("@playwright/test").Page) {
-  await page.context().addCookies([{ name: "traceback_access", value: "synthetic-owner-session", url: "http://localhost:3100", httpOnly: true, sameSite: "Lax" }]);
+  await page.context().addCookies([{ name: "traceback_access", value: "synthetic-owner-session", url: process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3100", httpOnly: true, sameSite: "Lax" }]);
 }
 
-test("normal owner session displays telemetry and clears the map after consent withdrawal", async ({ page }) => {
+test("normal owner session hides the map on consent withdrawal and restores it after consent returns", async ({ page }) => {
   let revoked = false;
   let qaCalls = 0;
   await page.route("**/api/qa/**", (route) => { qaCalls++; return route.fulfill({ status: 401, json: {} }); });
   await page.route("**/api/devices", (route) => route.fulfill({ json: [ownerDevice] }));
   await page.route("**/api/locations?*", (route) => revoked
     ? route.fulfill({ status: 403, json: { detail: { code: "location_consent_required", message: "Location consent was revoked or has not been granted." } } })
-    : route.fulfill({ json: { items: [savedPoint], latest_telemetry: { battery_percent: 42, charging: false, network_type: "wifi", observed_at: savedPoint.observed_at, fresh: false } } }));
+    : route.fulfill({ json: { items: [savedPoint], connection_status: "online", last_contact_at: "2026-12-08T10:00:04Z", latest_telemetry: { battery_percent: 42, charging: false, network_type: "wifi", observed_at: savedPoint.observed_at, received_at: "2026-12-08T10:00:04Z", fresh: false } } }));
   await setSyntheticOwnerSession(page);
   await page.goto("/location");
   await expect(page.getByText("1.500000, 12.500000")).toBeVisible();
-  await expect(page.getByText("42% · Not charging", { exact: true })).toBeVisible();
-  await expect(page.getByText("Unknown", { exact: true })).toBeVisible();
+  await expect(page.getByText("42% · older report · Not charging", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh device and location" })).toBeVisible();
+  await expect(page.getByText(/Online at last contact/)).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText("POLLING", { exact: true })).toBeVisible();
   await expect(page.getByText("fused", { exact: true })).toBeVisible();
   await expect(page.getByText("Last seen", { exact: true })).toBeVisible();
   revoked = true;
   await page.getByRole("button", { name: "Refresh device and location" }).click();
   await expect(page.getByText(/Location consent was revoked/)).toBeVisible();
+  await expect(page.getByText("Restore sharing from the enrolled phone")).toBeVisible();
   await expect(page.getByText("1.500000, 12.500000")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Load map tiles" })).toHaveCount(0);
+  revoked = false;
+  await page.getByRole("button", { name: "Refresh device and location" }).click();
+  await expect(page.getByText("Location consent was revoked or has not been granted.")).toHaveCount(0);
+  await expect(page.getByText("1.500000, 12.500000")).toBeVisible();
   expect(qaCalls).toBe(0);
+});
+
+test("owner dashboard exposes an opt-in nearby address lookup, directions, and theme controls", async ({ page }) => {
+  let geocoderCalls = 0;
+  await page.route("**/api/devices", (route) => route.fulfill({ json: [ownerDevice] }));
+  await page.route("**/api/locations?*", (route) => route.fulfill({ json: { items: [savedPoint], connection_status: "online", latest_telemetry: null } }));
+  await page.route("**/api/locations/address?*", (route) => {
+    geocoderCalls++;
+    return route.fulfill({ json: { address: "Sample mapped street, Example City", provider: "https://nominatim.openstreetmap.org/reverse", attribution: "© OpenStreetMap contributors", approximate: true } });
+  });
+  await page.route("https://tiles.openfreemap.org/styles/liberty**", (route) => route.fulfill({ json: { version: 8, name: "test style", sources: {}, layers: [{ id: "background", type: "background", paint: { "background-color": "#eaf0f1" } }] } }));
+  await setSyntheticOwnerSession(page);
+  await page.goto("/location", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: "Refresh device and location" })).toBeVisible();
+  await expect(page.getByText(/Online at last contact/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Only when you choose lookup, TraceBack resolves this selected saved point/)).toBeVisible();
+  expect(geocoderCalls).toBe(0);
+  const directions = page.getByRole("link", { name: "Get directions" });
+  await expect(directions).toHaveAttribute("href", /google\.com\/maps\/dir.*destination=1\.5%2C12\.5/);
+  await page.getByRole("button", { name: "Show nearby address" }).click();
+  await expect(page.getByText("Sample mapped street, Example City")).toBeVisible();
+  await expect(page.getByText(/OpenStreetMap contributors/)).toBeVisible();
+  expect(geocoderCalls).toBe(1);
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator("main")).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("button", { name: "Switch to light theme" })).toBeVisible();
 });
 
 test("selection does not retain the previous phone report and a failed refresh hides coordinates", async ({ page }) => {
@@ -245,27 +290,129 @@ test("history filters, retention and deletion use owner-authorized recovery APIs
     { id: "a0000000-0000-4000-8000-000000000002", latitude: 18.52, longitude: 73.82, accuracy_m: 22, observed_at: "2026-12-08T10:00:00Z", received_at: "2026-12-08T10:00:02Z", fresh: false, source: "fused" },
   ];
   const forwarded: { method: string; url: string; body?: unknown }[] = [];
+  let activeRetention = 7;
   await page.route("**/api/devices", (route) => route.fulfill({ json: [ownerDevice] }));
   await page.route("**/api/locations**", async (route) => {
     const request = route.request();
     const bodyText = request.postData();
     forwarded.push({ method: request.method(), url: request.url(), ...(bodyText ? { body: JSON.parse(bodyText) as unknown } : {}) });
     if (request.method() === "DELETE") return route.fulfill({ json: { deleted_locations: 2, deleted_telemetry: 2 } });
-    return route.fulfill({ json: { items: fixes, retention_days: 7, next_cursor: null, latest_telemetry: null } });
+    if (request.method() === "PUT") {
+      activeRetention = Number((JSON.parse(bodyText || "{}") as { retention_days?: number }).retention_days || 7);
+      return route.fulfill({ json: { retention_days: activeRetention, max_retention_days: 7 } });
+    }
+    return route.fulfill({ json: { items: fixes, retention_days: activeRetention, next_cursor: null, latest_telemetry: null } });
   });
   page.on("dialog", (dialog) => dialog.accept());
   await setSyntheticOwnerSession(page);
   await page.goto("/location");
-  await expect(page.getByText("Location history", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Location history", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play recorded fixes" })).toBeEnabled();
+  await expect(page.getByLabel("Playback position")).toHaveAttribute("max", "1");
+  await expect(page.getByRole("button", { name: "1x" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "2x" }).click();
+  await expect(page.getByRole("button", { name: "2x" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("Accuracy ±14 m", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /22 m/ }).click();
+  await expect(page.getByText(/Fix 2 of 2/)).toBeVisible();
+  await expect(page.getByRole("application", { name: /18\.52000, 73\.82000/ })).toBeVisible();
+  await page.getByRole("button", { name: "5x" }).click();
+  await expect(page.getByRole("button", { name: "5x" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Play recorded fixes" }).click();
+  await expect(page.getByRole("button", { name: "Pause playback" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play recorded fixes" })).toBeVisible({ timeout: 3_000 });
+  await expect(page.getByLabel("Playback position")).toHaveValue("1");
   await page.getByLabel("From", { exact: true }).fill("2026-12-08T08:00");
   await page.getByLabel("To", { exact: true }).fill("2026-12-08T11:00");
   await page.getByRole("button", { name: "Apply range" }).click();
   await expect.poll(() => forwarded.some((item) => item.url.includes("start_at=") && item.url.includes("end_at="))).toBe(true);
   await page.getByLabel("Keep location history").selectOption("3");
   await expect.poll(() => forwarded.some((item) => item.method === "PUT" && JSON.stringify(item.body).includes("3"))).toBe(true);
+  await expect(page.getByRole("button", { name: "Delete this device’s history" })).toBeEnabled();
   await page.getByRole("button", { name: "Delete this device’s history" }).click();
   await expect.poll(() => forwarded.some((item) => item.method === "DELETE")).toBe(true);
   await expect(page.getByText("History deleted", { exact: true })).toBeVisible();
   expect(forwarded.some((item) => new URL(item.url).searchParams.has("device_id"))).toBe(true);
+});
+
+test("dedicated history uses owner reports and disables playback with one saved point", async ({ page }) => {
+  const singleFix = { id: "a0000000-0000-4000-8000-000000000003", latitude: 18.53, longitude: 73.83, accuracy_m: 18, observed_at: "2026-12-08T11:00:00Z", received_at: "2026-12-08T11:00:04Z", fresh: false, source: "fused" };
+  const rangeQueries: URL[] = [];
+  await page.route("**/api/devices", (route) => route.fulfill({ json: [ownerDevice] }));
+  await page.route("**/api/locations?*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has("start_at")) {
+      rangeQueries.push(url);
+      return route.fulfill({ json: { items: [], retention_days: 7 } });
+    }
+    return route.fulfill({ json: { items: [singleFix], retention_days: 7, latest_telemetry: null } });
+  });
+  await setSyntheticOwnerSession(page);
+  await page.goto("/history");
+  await expect(page.getByRole("heading", { name: "Location history", exact: true })).toBeVisible();
+  await expect(page.getByText("1 recorded location", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play recorded fixes" })).toBeDisabled();
+  await expect(page.getByLabel("Playback position")).toBeDisabled();
+  await page.getByRole("button", { name: "Today" }).click();
+  await expect.poll(() => rangeQueries.length).toBe(1);
+  await expect(page.getByText("No saved fixes in this range")).toBeVisible();
+});
+
+test("background polling refreshes device status without replacing the selected history snapshot", async ({ page }) => {
+  const fixes = [
+    { id: "a0000000-0000-4000-8000-000000000011", latitude: 18.51, longitude: 73.81, accuracy_m: 14, observed_at: "2026-12-08T09:00:00Z", received_at: "2026-12-08T09:00:02Z", fresh: false, source: "fused" },
+    { id: "a0000000-0000-4000-8000-000000000012", latitude: 18.52, longitude: 73.82, accuracy_m: 22, observed_at: "2026-12-08T10:00:00Z", received_at: "2026-12-08T10:00:02Z", fresh: false, source: "fused" },
+  ];
+  let locationReads = 0;
+  await page.addInitScript(() => {
+    const scope = window as unknown as {
+      setInterval: (handler: unknown, timeout?: number, ...args: unknown[]) => number;
+      __tracebackPoll?: () => void;
+    };
+    const original = scope.setInterval.bind(window);
+    scope.setInterval = (handler, timeout, ...args) => {
+      if (timeout === 30_000 && typeof handler === "function") {
+        scope.__tracebackPoll = handler as () => void;
+      }
+      return original(handler, timeout, ...args);
+    };
+  });
+  await page.route("**/api/devices", (route) => route.fulfill({ json: [ownerDevice] }));
+  await page.route("**/api/locations?*", (route) => {
+    locationReads += 1;
+    const items = locationReads === 1 ? fixes : [fixes[1]];
+    return route.fulfill({ json: { items, retention_days: 7, next_cursor: null, latest_telemetry: null } });
+  });
+  await setSyntheticOwnerSession(page);
+  await page.goto("/history");
+  await expect(page.getByText("2 recorded locations", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /22 m/ }).click();
+  await expect(page.getByText(/Fix 2 of 2/)).toBeVisible();
+
+  await page.evaluate(() => (window as unknown as { __tracebackPoll?: () => void }).__tracebackPoll?.());
+  await expect.poll(() => locationReads).toBe(2);
+  await expect(page.getByText(/Fix 2 of 2/)).toBeVisible();
+  await expect(page.getByLabel("Playback position")).toHaveAttribute("max", "1");
+  await expect(page.getByRole("application", { name: /18\.52000, 73\.82000/ })).toBeVisible();
+});
+
+test("history view exposes the owner-confirmed Ring control and shows backend command state", async ({ page }) => {
+  const fix = { id: "a0000000-0000-4000-8000-000000000021", latitude: 18.53, longitude: 73.83, accuracy_m: 18, observed_at: "2026-12-08T11:00:00Z", received_at: "2026-12-08T11:00:04Z", fresh: false, source: "fused" };
+  const command = { command_id: "b0000000-0000-4000-8000-000000000021", action: "ring", status: "pending", push_state: "not_configured", created_at: "2026-12-08T11:01:00Z", expires_at: "2026-12-08T11:02:00Z", delivered_at: null, completed_at: null };
+  const submitted: Record<string, unknown>[] = [];
+  await page.route("**/api/devices", (route) => route.fulfill({ json: [ownerDevice] }));
+  await page.route("**/api/locations?*", (route) => route.fulfill({ json: { items: [fix], retention_days: 7, latest_telemetry: null } }));
+  await page.route("**/api/remote-commands?*", async (route) => {
+    if (route.request().method() === "POST") submitted.push(JSON.parse(route.request().postData() || "{}") as Record<string, unknown>);
+    return route.fulfill({ status: route.request().method() === "POST" ? 202 : 200, json: { items: submitted.length ? [command] : [] } });
+  });
+  page.on("dialog", (dialog) => dialog.accept());
+  await setSyntheticOwnerSession(page);
+  await page.goto("/history");
+  await page.getByRole("button", { name: "Ring device" }).click();
+  await expect.poll(() => submitted[0]?.action).toBe("ring");
+  expect(submitted[0]?.expires_in_seconds).toBe(60);
+  expect(submitted[0]?.idempotency_key).toEqual(expect.any(String));
+  await expect(page.getByText("pending", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Push hint: not configured/)).toBeVisible();
 });

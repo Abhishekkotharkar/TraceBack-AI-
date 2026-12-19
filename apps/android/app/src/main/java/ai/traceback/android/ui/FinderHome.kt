@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ai.traceback.android.features.AppUiState
 import ai.traceback.android.features.MainViewModel
+import ai.traceback.android.features.shouldResumeAutomaticLocationSession
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -41,6 +42,7 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
     val startAfterNotice = remember { mutableStateOf(false) }
     var appResumed by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     var hasLocationPermission by remember { mutableStateOf(false) }
+    var showLocalView by remember(state.userId, state.selectedDeviceId, state.selectedOwnershipEpoch) { mutableStateOf(false) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && startAfterNotice.value) vm.resumeAutomaticLocationUpdatesIfAllowed()
         else if (startAfterNotice.value) vm.showLocationSessionError("Allow notifications so Android can show the active location session and its Stop control.")
@@ -50,6 +52,10 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
         hasLocationPermission = grants.values.any { it }
         if (hasLocationPermission) requestSessionNotification(context, startAfterNotice, notificationPermission, vm)
         else vm.showLocationSessionError("Location permission is needed for automatic updates. Allow it to continue.")
+    }
+    val previewPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        hasLocationPermission = grants.values.any { it }
+        if (hasLocationPermission) vm.showMyLocation() else vm.previewPermissionDenied()
     }
     fun requestLocationPermissionIfNeeded(force: Boolean = false) {
         hasLocationPermission = hasGrantedLocationPermission(context)
@@ -80,10 +86,18 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
         if (appResumed) {
             val autoEnabled = vm.refreshAutomaticLocationUpdatesPreference()
             val session = ai.traceback.android.core.location.LocationSessionState.state.value
-            if (autoEnabled && !session.running && !session.starting) requestLocationPermissionIfNeeded()
+            if (shouldResumeAutomaticLocationSession(appResumed, autoEnabled, session.running, session.starting)) {
+                requestLocationPermissionIfNeeded()
+            }
         }
     }
-    val fix = state.sessionLocation ?: state.phonePreview ?: state.localLocation
+    val selectedDevice = state.devices.firstOrNull { it.id == state.selectedDeviceId && it.epoch == state.selectedOwnershipEpoch }
+    val viewingThisPhone = selectedDevice == null || showLocalView
+    val localFix = state.sessionLocation ?: state.phonePreview ?: state.localLocation
+    // The history endpoint has already checked owner, epoch and server consent. A local
+    // consent cache may be absent after reinstall, but must not hide an authorized read.
+    val savedFix = if (selectedDevice != null) state.serverLocations.maxByOrNull { it.observedAt } else null
+    val fix = if (viewingThisPhone) localFix else savedFix
     val locating = state.previewBusy || state.locationSessionStarting
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize().testTag("finder_home")) {
@@ -103,16 +117,18 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
                     IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, contentDescription = "Open settings") }
                 }
             }
-            FloatingActionButton(
-                onClick = {
-                    if (hasGrantedLocationPermission(context)) vm.showMyLocation()
-                    else requestLocationPermissionIfNeeded(force = true)
-                },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp).testTag("recenter_map")
-                    .semantics { contentDescription = "Show current location" },
-                containerColor = colors.surface,
-                contentColor = colors.primary
-            ) { Icon(Icons.Default.MyLocation, contentDescription = "Show current location") }
+            if (viewingThisPhone) {
+                FloatingActionButton(
+                    onClick = {
+                        if (hasGrantedLocationPermission(context)) vm.showMyLocation()
+                        else previewPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+                    },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(18.dp).testTag("recenter_map")
+                        .semantics { contentDescription = "Show this phone's current location" },
+                    containerColor = colors.surface,
+                    contentColor = colors.primary
+                ) { Icon(Icons.Default.MyLocation, contentDescription = "Show this phone's current location") }
+            }
         }
         Surface(shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), tonalElevation = 2.dp) {
             Column(
@@ -120,33 +136,51 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("This phone", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Text(if (viewingThisPhone) "This phone" else selectedDevice.label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                     Surface(shape = RoundedCornerShape(50), color = colors.surfaceContainer) {
-                        Text("On this phone", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                        Text(if (viewingThisPhone) "On this phone" else "Server saved", Modifier.padding(horizontal = 12.dp, vertical = 7.dp), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                     }
                 }
-                val locationError = state.locationSessionError ?: state.previewError
-                if (locationError != null) {
-                    Text(locationError, color = colors.error, style = MaterialTheme.typography.bodyMedium)
-                    Row {
-                        TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text("Location settings") }
-                        if (!hasLocationPermission) TextButton(onClick = { requestLocationPermissionIfNeeded(force = true) }) { Text("Allow location") }
-                        else TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }) { Text("App permissions") }
+                if (selectedDevice != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !viewingThisPhone, onClick = { showLocalView = false }, label = { Text("Saved device") })
+                        FilterChip(selected = viewingThisPhone, onClick = { showLocalView = true }, label = { Text("This phone") })
                     }
                 }
-                if (state.locationSessionRunning) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Circle, contentDescription = null, tint = colors.primary, modifier = Modifier.size(10.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (state.locationSessionMode == ai.traceback.android.core.location.LocationSessionMode.LOCAL) "This phone is updating location" else "Cloud reporting active", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                if (viewingThisPhone) {
+                    Text("On-device preview only. A local fix is not the server-saved recovery location.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    val locationError = state.locationSessionError ?: state.previewError
+                    if (locationError != null) {
+                        Text(locationError, color = colors.error, style = MaterialTheme.typography.bodyMedium)
+                        Row {
+                            TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) { Text("Location settings") }
+                            if (!hasLocationPermission) TextButton(onClick = { previewPermission.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }) { Text("Allow location") }
+                            else TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }) { Text("App permissions") }
+                        }
                     }
-                } else if (locating) {
-                    Text("Getting this phone's location…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    if (state.locationSessionRunning) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Circle, contentDescription = null, tint = colors.primary, modifier = Modifier.size(10.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (state.locationSessionMode == ai.traceback.android.core.location.LocationSessionMode.LOCAL) "This phone is updating location" else "Cloud reporting active", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        }
+                    } else if (locating) {
+                        Text("Getting this phone's location…", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    } else {
+                        Text(
+                            if (localFix == null) "Location hasn't been captured yet" else "Local last position · ${displayTime(localFix.observedAt)} · accuracy ±${localFix.accuracyM.toInt()} m",
+                            style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
+                        )
+                    }
                 } else {
-                    Text(
-                        if (fix == null) "Location hasn't been captured yet" else "Last position · ${displayTime(fix.observedAt)} · accuracy ±${fix.accuracyM.toInt()} m",
-                        style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant
-                    )
+                    when {
+                        savedFix != null -> {
+                            Text("Last seen · ${displayTime(savedFix.observedAt)} · accuracy ±${savedFix.accuracyM.toInt()} m", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                            savedFix.receivedAt?.let { Text("Server received · ${displayTime(it)}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant) }
+                        }
+                        !state.locationConsent -> Text("Location access paused or not verified. Check consent and permissions in Recovery.", color = colors.error, style = MaterialTheme.typography.bodyMedium)
+                        else -> Text("No server-saved location for this device yet. A position visible only on this phone cannot appear in recovery.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                    }
                 }
                 if (state.devices.isEmpty()) {
                     Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(16.dp)) {
@@ -182,7 +216,7 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
                     }
                 }
                 if (state.locationSessionRunning && state.locationSessionMode == ai.traceback.android.core.location.LocationSessionMode.LOCAL) {
-                    Text("On-device location only; it stays in app memory and is not uploaded.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    Text(if (viewingThisPhone) "On-device location only; it stays in app memory and is not uploaded." else "This phone is updating locally; the map above remains the server-saved report.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
                 TextButton(onClick = { showInfo = true }, modifier = Modifier.align(Alignment.End)) { Text("About location") }
             }
@@ -190,7 +224,7 @@ fun FinderHome(state: AppUiState, vm: MainViewModel, onDevices: () -> Unit, onSe
     }
     if (showInfo) AlertDialog(
         onDismissRequest = { showInfo = false }, title = { Text("About your location") },
-        text = { Text("When Home opens and location permission is allowed, TraceBack starts a visible Android location service automatically. It can continue to collect while you switch apps or lock the screen, with an ongoing notification and Stop action. Android and phone battery controls may delay or pause updates. On-device mode keeps up to 100 recent fixes in app memory for this session only; it does not write them to disk, queue them, or upload them. Cloud recovery is separate and requires a registered installation, verified owner, consent and supported background access. The blue dot is the observed position and the circle shows its accuracy. Map tiles need internet and reveal the viewed area to the tile provider.") },
+        text = { Text("Home shows the selected device's latest authorized server-saved report, which may be old. This phone is a separate on-device preview and does not upload or replace that report. Opening Home alone does not start location collection. Local automatic updates resume only when enabled in Settings; an ongoing session has a notification and Stop action. Cloud recovery reporting requires separate enrollment, owner consent and supported permissions. A map circle shows accuracy. Map tiles need internet and reveal the viewed area to the tile provider after you accept its disclosure.") },
         confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Got it") } }
     )
 }

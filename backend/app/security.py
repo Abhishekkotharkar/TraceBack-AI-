@@ -55,7 +55,7 @@ def require_role(*allowed):
         return user,roles
     return dependency
 
-async def rate_limit(request:Request,route:str,account:str|None=None,device:str|None=None,limit:int=60,window:int=60):
+async def rate_limit(request:Request,route:str,account:str|None=None,device:str|None=None,limit:int=60,window:int=60,account_limit:int|None=None):
     from .main import redis
     dims=[("ip",client_ip(request))]
     if account: dims.append(("account",account))
@@ -64,4 +64,7 @@ async def rate_limit(request:Request,route:str,account:str|None=None,device:str|
         key=f"rl:{route}:{kind}:{digest(value)}"
         count=await redis.incr(key)
         if count==1: await redis.expire(key,window)
-        if count>limit: raise HTTPException(429,"Rate limit exceeded",headers={"Retry-After":str(window)})
+        dimension_limit=account_limit if kind=="account" and account_limit is not None else limit
+        if count>dimension_limit:
+            remaining=await redis.ttl(key)
+            raise HTTPException(429,"Rate limit exceeded",headers={"Retry-After":str(max(1,remaining))})

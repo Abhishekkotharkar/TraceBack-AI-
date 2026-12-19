@@ -10,7 +10,7 @@ object LocationAutoPreferences {
     private const val LOCATION_PROMPTED = "location_permission_prompted"
     private const val NOTIFICATION_PROMPTED = "notification_permission_prompted"
 
-    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(AUTO_ENABLED, true)
+    fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(AUTO_ENABLED, false)
 
     fun setEnabled(context: Context, enabled: Boolean) {
         prefs(context).edit { putBoolean(AUTO_ENABLED, enabled) }

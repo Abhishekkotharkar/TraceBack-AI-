@@ -85,6 +85,12 @@ fun TraceBackApp(vm: MainViewModel = viewModel()) {
     val route = backEntry?.destination?.route ?: "splash"
     val screen = AppScreens.byRoute(route)
     val topRoutes = setOf("home", "devices", "protect", "recover", "settings")
+    val publicRoutes = setOf("splash", "onboarding", "login", "otp", "phone_verification", "registration", "google", "offline_recovery")
+    LaunchedEffect(state.signedIn, route) {
+        if (!state.signedIn && route !in publicRoutes) {
+            nav.navigate("login") { popUpTo(0) }
+        }
+    }
     Scaffold(
         topBar = {
             if (route !in setOf("splash", "onboarding", "home")) {
@@ -132,7 +138,7 @@ private fun ScreenBody(screen: AppScreen, vm: MainViewModel, nav: NavHostControl
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val goto: (String) -> Unit = { target -> nav.navigate(target) }
-    LaunchedEffect(screen.route, state.selectedDeviceId) {
+    LaunchedEffect(screen.route, state.selectedDeviceId, state.selectedOwnershipEpoch) {
         if (screen.route != "security") vm.lockSecuritySettings()
         if (screen.route == "settings") vm.refreshAutomaticLocationUpdatesPreference()
         if (state.signedIn && screen.route == "passport" && state.selectedDeviceId != null) vm.loadDevicePassport()
@@ -293,7 +299,7 @@ private fun ScreenBody(screen: AppScreen, vm: MainViewModel, nav: NavHostControl
                 StatusCard("Device management", "Renaming and removing devices are not available in this Android build.")
             }
         }
-        "live_location" -> LocationScreen(screen, state, vm)
+        "live_location" -> LocationScreen(screen, state, vm, goto)
         "location_history" -> FeatureLayout(screen) {
             Text("Owner-authorized location reports saved for the selected device. A local Home position is not automatically uploaded.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             state.error?.let { StatusCard("Location history unavailable", it) }
@@ -547,15 +553,23 @@ private fun PassportScreen(screen: AppScreen, state: ai.traceback.android.featur
 }
 
 @Composable
-private fun LocationScreen(screen: AppScreen, state: ai.traceback.android.features.AppUiState, vm: MainViewModel) = FeatureLayout(screen) {
+private fun LocationScreen(screen: AppScreen, state: ai.traceback.android.features.AppUiState, vm: MainViewModel, goto: (String) -> Unit) = FeatureLayout(screen) {
     val context = LocalContext.current
     var backgroundGranted by remember { mutableStateOf(false) }
+    var foregroundLocationGranted by remember { mutableStateOf(false) }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     fun refreshBackgroundPermission() {
+        foregroundLocationGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         backgroundGranted = Build.VERSION.SDK_INT < 29 || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
     androidx.compose.runtime.DisposableEffect(context) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event -> if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refreshBackgroundPermission() }
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                refreshBackgroundPermission()
+                vm.syncLocationPermission()
+            }
+        }
         lifecycleOwner.lifecycle.addObserver(observer)
         refreshBackgroundPermission()
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -564,7 +578,9 @@ private fun LocationScreen(screen: AppScreen, state: ai.traceback.android.featur
         if (granted) startCloudSession(context, state, vm, backgroundGranted)
         else vm.showLocationSessionError("Allow notifications so Android can show the active reporting session and its Stop control.")
     }
-    val oneShotPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result -> if (result.values.any { it }) vm.captureLocation() }
+    val oneShotPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (result.values.any { it }) vm.captureLocation() else vm.syncLocationPermission()
+    }
     val sessionPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it } && state.locationConsent) {
             if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -576,8 +592,13 @@ private fun LocationScreen(screen: AppScreen, state: ai.traceback.android.featur
     Text("Find your phone", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
     val selectedDevice = state.devices.firstOrNull { it.id == state.selectedDeviceId }
     if (selectedDevice == null) {
-        EmptyState("No enrolled devices", "Register this phone after account verification. Recovery becomes available after the server confirms enrollment.")
-        if (state.phoneVerified == false) StatusCard("Enrollment needs verified phone ownership", "Verify the phone number on this account, then register this phone. Local-only location is never shown as remotely available.")
+        EmptyState("No enrolled devices", "Signing in does not register a phone. Only server-saved reports from an enrolled device appear here; local-only location stays on that phone.")
+        if (state.signedIn && state.phoneVerified == false) {
+            StatusCard("Enrollment needs verified phone ownership", "Verify the phone number on this account, then register this phone. Local-only location is never shown as remotely available.")
+            PrimaryAction("Verify phone to continue") { goto("phone_verification") }
+        } else if (state.signedIn && state.phoneVerified == true) {
+            PrimaryAction("Register this phone") { goto("add_device") }
+        }
     } else {
         StatusCard("Selected device", "${selectedDevice.label} · ${selectedDevice.platform}")
         val latestSynced = state.serverLocations.maxByOrNull { it.observedAt }
@@ -600,6 +621,8 @@ private fun LocationScreen(screen: AppScreen, state: ai.traceback.android.featur
     StatusCard("Selected installation", if (hasInstallation) "Registered installation selected." else "Register and verify this phone before cloud reporting.")
     StatusCard("Product consent", if (state.locationConsent) "Granted for the selected device." else "Not granted for the selected device.")
     if (hasInstallation && !state.locationConsent) SecondaryAction("Record location consent") { vm.setConsent("location", true) }
+    StatusCard("Android location permission", if (foregroundLocationGranted) "Allowed for this app. A report is sent only after you request one or start cloud reporting." else "Not allowed. Grant foreground location access before a phone report can sync.")
+    if (hasInstallation && !foregroundLocationGranted) SecondaryAction("Open location permission settings") { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }
     if (Build.VERSION.SDK_INT >= 29) {
         StatusCard("Background access", if (backgroundGranted) "Allowed. Android battery controls can still pause updates." else "Cloud reporting in the background requires Allow all the time. Grant it in Android settings.")
         if (!backgroundGranted) SecondaryAction("Open location permission settings") { context.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }

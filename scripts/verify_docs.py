@@ -171,6 +171,7 @@ def main() -> int:
         path.relative_to(ROOT).as_posix()
         for path in ROOT.rglob("*.md")
         if ".git" not in path.relative_to(ROOT).parts
+        and path.relative_to(ROOT).parts[0] != "competition_evidence"
         and ".pytest_cache" not in path.relative_to(ROOT).parts
         and "__pycache__" not in path.relative_to(ROOT).parts
         and "confidential" not in path.relative_to(ROOT).parts

@@ -54,7 +54,9 @@ async def test_safe_zone_transitions_uncertainty_revocation_and_owner_isolation(
         no_consent = await client.post(zone_path, headers=owner, json={"name":"Home","latitude":0,"longitude":12.5,"radius_m":500})
         assert no_consent.status_code == 403 and no_consent.json()["detail"]["code"] == "location_consent_required"
         consent_path = f"/api/v1/installations/{installation_id}/consents"
+        permission_path = f"/api/v1/installations/{installation_id}/permissions"
         assert (await client.post(consent_path, headers=owner, json={"purpose":"location","granted":True})).status_code == 200
+        assert (await client.post(permission_path, headers=owner, json={"purpose":"location","granted":True})).status_code == 200
         created = await client.post(zone_path, headers=owner, json={"name":"  Home  ","latitude":0,"longitude":12.5,"radius_m":500,"notify_entry":True,"notify_exit":False})
         assert created.status_code == 201, created.text
         zone_id = created.json()["id"]

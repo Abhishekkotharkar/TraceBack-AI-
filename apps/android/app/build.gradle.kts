@@ -24,6 +24,7 @@ val productionApiBaseUrl = providers.gradleProperty("tracebackProductionApiBaseU
 android {
     namespace = "ai.traceback.android"
     compileSdk = 36
+    testBuildType = "qa"
 
     defaultConfig {
         applicationId = "ai.traceback.android"

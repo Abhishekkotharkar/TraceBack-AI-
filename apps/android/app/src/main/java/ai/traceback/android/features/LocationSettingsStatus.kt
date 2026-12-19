@@ -10,6 +10,10 @@ fun automaticLocationUpdatesEnabled(localEnabled: Boolean, cloudEnabled: Boolean
 fun shouldStopLocationSessionAfterPreferenceChange(enabled: Boolean, running: Boolean, starting: Boolean): Boolean =
     !enabled && (running || starting)
 
+/** Home may resume a location session only after an explicit saved opt-in. */
+fun shouldResumeAutomaticLocationSession(appResumed: Boolean, enabled: Boolean, running: Boolean, starting: Boolean): Boolean =
+    appResumed && enabled && !running && !starting
+
 /** Human-readable service state; never infer a running service from its saved preference. */
 fun locationSettingsStatus(
     automaticEnabled: Boolean,

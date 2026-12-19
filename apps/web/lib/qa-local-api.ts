@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getLocalQaApiBase } from "./qa-config";
+import { getLocalQaApiBase, QA_VIEW_COOKIE } from "./qa-config";
 
 const ACCESS_COOKIE = "traceback_qa_access";
 const REFRESH_COOKIE = "traceback_qa_refresh";
@@ -21,6 +21,9 @@ function sameOrigin(req: NextRequest) {
 function setSessionCookies(response: NextResponse, access: string, refresh: string, guest = false) {
   const common = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict" as const, path: COOKIE_PATH };
   response.cookies.set(ACCESS_COOKIE, access, { ...common, maxAge: 15 * 60 });
+  // This non-credential hint selects the isolated local viewer on /location
+  // and /history. API tokens stay HttpOnly under /api/qa.
+  response.cookies.set(QA_VIEW_COOKIE, "1", { ...common, path: "/", maxAge: 15 * 60 });
   response.cookies.set(REFRESH_COOKIE, refresh, { ...common, maxAge: guest ? 30 * 60 : 30 * 24 * 60 * 60 });
   response.cookies.set(GUEST_COOKIE, guest ? "1" : "0", { ...common, maxAge: guest ? 30 * 60 : 30 * 24 * 60 * 60 });
 }
@@ -48,6 +51,8 @@ export async function qaLogin(req: NextRequest) {
       return NextResponse.json({ error: "The QA API returned an incomplete session." }, { status: 502 });
     }
     const response = NextResponse.json({ user_id: data.user_id }, { headers: { "Cache-Control": "no-store" } });
+    response.cookies.delete({ name: "traceback_access", path: "/" });
+    response.cookies.delete({ name: "traceback_refresh", path: "/api" });
     setSessionCookies(response, data.access_token, data.refresh_token, body.guest === true);
     return response;
   } catch {
@@ -80,6 +85,8 @@ export async function qaRegister(req: NextRequest) {
     if (!upstream.ok) return NextResponse.json({ error: data.detail ?? "Account could not be created." }, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
     if (typeof data.access_token !== "string" || typeof data.refresh_token !== "string" || typeof data.user_id !== "string") return NextResponse.json({ error: "The QA API returned an incomplete session." }, { status: 502 });
     const response = NextResponse.json({ user_id: data.user_id, phone_verified: data.phone_verified === true }, { headers: { "Cache-Control": "no-store" } });
+    response.cookies.delete({ name: "traceback_access", path: "/" });
+    response.cookies.delete({ name: "traceback_refresh", path: "/api" });
     setSessionCookies(response, data.access_token, data.refresh_token);
     return response;
   } catch {
@@ -129,6 +136,7 @@ export async function qaAuthenticatedRequest(req: NextRequest, path: string, bod
     const response = NextResponse.json(data, { status: upstream.status, headers: { "Cache-Control": "no-store" } });
     if (rotated) setSessionCookies(response, rotated.access, rotated.refresh, req.cookies.get(GUEST_COOKIE)?.value === "1");
     if (upstream.status === 401) {
+      response.cookies.delete({ name: QA_VIEW_COOKIE, path: "/" });
       response.cookies.delete({ name: ACCESS_COOKIE, path: COOKIE_PATH });
       response.cookies.delete({ name: REFRESH_COOKIE, path: COOKIE_PATH });
       response.cookies.delete({ name: GUEST_COOKIE, path: COOKIE_PATH });
@@ -158,6 +166,7 @@ export async function qaLogout(req: NextRequest) {
     // Local cookies are still cleared if API revocation cannot be reached.
   }
   const response = NextResponse.json({ status: "signed_out" }, { headers: { "Cache-Control": "no-store" } });
+  response.cookies.delete({ name: QA_VIEW_COOKIE, path: "/" });
   response.cookies.delete({ name: ACCESS_COOKIE, path: COOKIE_PATH });
   response.cookies.delete({ name: REFRESH_COOKIE, path: COOKIE_PATH });
   response.cookies.delete({ name: GUEST_COOKIE, path: COOKIE_PATH });

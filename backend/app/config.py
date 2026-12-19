@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     # Maximum retention; per-owner settings may be shorter, never longer.
     location_history_days: int = 7
     location_stale_after_seconds: int = 900
+    # Reverse geocoding is called only after an owner explicitly requests an
+    # address for a saved report. The provider is switchable without an app release.
+    location_geocoder_url: str | None = "https://nominatim.openstreetmap.org/reverse"
+    location_geocoder_user_agent: str = "TraceBackAI/1.0 (owner-requested saved-location address lookup)"
+    location_geocoder_attribution: str = "© OpenStreetMap contributors"
     remote_command_max_ttl_seconds: int = Field(default=900, ge=60, le=3600)
     remote_command_retention_days: int = Field(default=7, ge=1, le=30)
     # The assistant is always available through local rules. Ollama is an
@@ -68,6 +73,16 @@ class Settings(BaseSettings):
             raise ValueError("Ollama URL port is invalid") from exc
         if port is None or not (1 <= port <= 65535):
             raise ValueError("Ollama URL must include a valid port")
+        return value.rstrip("/")
+
+    @field_validator("location_geocoder_url")
+    @classmethod
+    def secure_geocoder_url(cls, value):
+        if not value:
+            return None
+        parsed=urlsplit(value.rstrip("/"))
+        if parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("Location geocoder URL must be an HTTPS endpoint without credentials, query, or fragment")
         return value.rstrip("/")
 
     @model_validator(mode="after")

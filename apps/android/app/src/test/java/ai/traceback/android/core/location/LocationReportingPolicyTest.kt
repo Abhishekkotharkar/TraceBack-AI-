@@ -68,6 +68,39 @@ class LocationReportingPolicyTest {
         assertFalse(LocationSessionState.state.value.starting)
     }
 
+    @Test fun serverAuthorizationDenialStopsCloudAndClearsItsInMemoryLocations() {
+        val fix = LocationEvidence(18.5, 73.8, 15f, 4_000_000L, "test")
+        LocationSessionState.starting(LocationSessionMode.CLOUD)
+        LocationSessionState.running(60_000L)
+        LocationSessionState.observe(fix)
+        LocationSessionState.queued(4_000_100L)
+
+        LocationSessionState.authorizationRevoked("Consent required")
+
+        val state = LocationSessionState.state.value
+        assertFalse(state.running)
+        assertFalse(state.starting)
+        assertNull(state.mode)
+        assertNull(state.observation)
+        assertTrue(state.recentObservations.isEmpty())
+        assertNull(state.queuedAt)
+        assertEquals("Consent required", state.error)
+    }
+
+    @Test fun serverCloudDenialDoesNotStopAnIndependentLocalSession() {
+        val fix = LocationEvidence(18.5, 73.8, 15f, 4_000_000L, "test")
+        LocationSessionState.starting(LocationSessionMode.LOCAL)
+        LocationSessionState.running(60_000L)
+        LocationSessionState.observe(fix)
+
+        LocationSessionState.authorizationRevoked("Consent required")
+
+        val state = LocationSessionState.state.value
+        assertTrue(state.running)
+        assertEquals(LocationSessionMode.LOCAL, state.mode)
+        assertEquals(fix, state.observation)
+    }
+
     @Test fun duplicateStartDoesNotTurnARunningSessionIntoStarting() {
         LocationSessionState.stopped()
         LocationSessionState.starting(LocationSessionMode.LOCAL)

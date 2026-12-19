@@ -14,7 +14,7 @@ from geoalchemy2 import WKTElement
 
 from app.config import settings
 from app.db import SessionLocal
-from app.main import app
+from app.main import app, redis
 from app.models import UserCredential, DevicePermission, DeviceTelemetry, Location
 from app.schemas import LocationReport
 from app.location_security import location_signature_payload
@@ -22,7 +22,7 @@ from test_qa_enrollment_fixture import require_isolated_qa_database
 
 
 @pytest.mark.asyncio
-async def test_rie_owner_location_consent_and_isolation():
+async def test_rie_owner_location_consent_and_isolation(monkeypatch):
     require_isolated_qa_database(settings.environment, settings.database_url)
     ip = f"10.{secrets.randbelow(256)}.{secrets.randbelow(256)}.{secrets.randbelow(254)+1}"
     async with app.router.lifespan_context(app), httpx.AsyncClient(
@@ -52,6 +52,7 @@ async def test_rie_owner_location_consent_and_isolation():
         installation_id = device["installation_id"]
         path = f"/api/v1/devices/{device_id}/locations"
         consent_path = f"/api/v1/installations/{installation_id}/consents"
+        permission_path = f"/api/v1/installations/{installation_id}/permissions"
         client.cookies.clear()  # Anonymous assertion must not reuse signup cookies.
         assert (await client.get(path)).status_code == 401
         assert (await client.get(path, headers=nonowner)).status_code == 404
@@ -59,6 +60,12 @@ async def test_rie_owner_location_consent_and_isolation():
         assert (await client.get("/api/v1/devices/not-a-uuid/locations", headers=owner)).status_code == 422
         assert (await client.get(f"/api/v1/devices/{uuid4()}/locations", headers=owner)).status_code == 404
         assert (await client.post(consent_path, headers=owner, json={"purpose": "location", "granted": True})).status_code == 200
+        # Product consent never manufactures an Android OS permission grant.
+        permission_blocked = await client.get(path, headers=owner)
+        assert permission_blocked.status_code == 403
+        assert permission_blocked.json()["detail"]["code"] == "location_permission_required"
+        assert (await client.post(permission_path, headers=nonowner, json={"purpose": "location", "granted": True})).status_code == 404
+        assert (await client.post(permission_path, headers=owner, json={"purpose": "location", "granted": True})).status_code == 200
         empty = await client.get(path, headers=owner)
         assert empty.status_code == 200 and empty.json()["items"] == []
         assert empty.json()["latest_telemetry"] is None
@@ -101,7 +108,28 @@ async def test_rie_owner_location_consent_and_isolation():
         assert point["latitude"] == 1.5 and point["accuracy_m"] == 32.5
         assert point["observed_at"] and point["received_at"] and point["source"] == "fused" and point["fresh"] is True
         assert result["latest_telemetry"]["battery_percent"] == 42
-        assert result["connection_status"] == "unknown"
+        assert result["connection_status"] == "online"
+        assert result["last_contact_at"]
+        # Address resolution accepts only a retained owner report ID and calls
+        # the configured provider after an explicit authenticated request.
+        provider_calls = []
+        class FakeGeocoderClient:
+            def __init__(self, *args, **kwargs): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *args): return None
+            async def get(self, url, params):
+                provider_calls.append((url, params))
+                return type("ProviderResponse", (), {"status_code": 200, "content": b'{"display_name":"Synthetic nearby place"}', "json": lambda self: {"display_name": "Synthetic nearby place"}})()
+        monkeypatch.setattr(httpx, "AsyncClient", FakeGeocoderClient)
+        await redis.delete("location-address:provider-throttle")
+        address_path = f"/api/v1/devices/{device_id}/locations/{point['id']}/address"
+        address = await client.get(address_path, headers=second)
+        assert address.status_code == 200 and address.json()["address"] == "Synthetic nearby place"
+        assert address.json()["approximate"] is True and address.json()["attribution"]
+        assert len(provider_calls) == 1 and "lat" in provider_calls[0][1] and "lon" in provider_calls[0][1]
+        client.cookies.clear()
+        assert (await client.get(address_path)).status_code == 401
+        assert (await client.get(address_path, headers=nonowner)).status_code == 404
         first_page = await client.get(path + "?limit=2", headers=second)
         assert first_page.status_code == 200 and len(first_page.json()["items"]) == 2
         cursor = first_page.json()["next_cursor"]
@@ -137,7 +165,15 @@ async def test_rie_owner_location_consent_and_isolation():
         permission_denied = await client.get(path, headers=owner)
         assert permission_denied.status_code == 403
         assert permission_denied.json()["detail"]["code"] == "location_permission_required"
+        permission_report_denied = await client.post(path, headers=owner, json=signed(now + timedelta(seconds=1), 2.25))
+        assert permission_report_denied.status_code == 403
+        assert permission_report_denied.json()["detail"]["code"] == "location_permission_required"
         assert (await client.post(consent_path, headers=owner, json={"purpose": "location", "granted": True})).status_code == 200
+        # Re-granting product consent still cannot restore a denied platform permission.
+        still_permission_denied = await client.get(path, headers=owner)
+        assert still_permission_denied.status_code == 403
+        assert still_permission_denied.json()["detail"]["code"] == "location_permission_required"
+        assert (await client.post(permission_path, headers=owner, json={"purpose": "location", "granted": True})).status_code == 200
         # Retention and ownership epochs apply even to authorized owner reads.
         async with SessionLocal() as db, db.begin():
             await db.execute(update(Location).where(Location.device_id==UUID(device_id)).values(ownership_epoch=epoch+1))
@@ -155,4 +191,6 @@ async def test_rie_owner_location_consent_and_isolation():
         assert deleted.status_code == 200 and deleted.json()["deleted_locations"] == 1
         async with SessionLocal() as db:
             assert await db.scalar(select(func.count()).select_from(Location).where(Location.device_id==UUID(device_id), Location.ownership_epoch==epoch)) == 0
-        assert (await client.post(path, headers=owner, json=current)).status_code == 403
+        consent_report_denied = await client.post(path, headers=owner, json=current)
+        assert consent_report_denied.status_code == 403
+        assert consent_report_denied.json()["detail"]["code"] == "location_consent_required"
