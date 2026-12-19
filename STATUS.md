@@ -1,5 +1,17 @@
 # Project status
 
+## CI and live release gate update - 2026-12-20
+
+The latest pushed `dev` revision at the start of this follow-up was `50b65c998cd89a33973c06aedb49118d9b8bdb3d`. GitHub Actions run [50527580772](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50527580772) passed backend integration and the Android QA unit/lint/assembly tasks. Web `npm audit`, ESLint, and TypeScript passed, but Playwright E2E failed; web build and SBOM steps were skipped. This run is therefore not a passing release candidate.
+
+The local Playwright regression test was corrected to track currently active 30-second timers and trigger them, rather than calling a timer callback retained after React cleaned up its effect. The focused map, security-header, one-point date-filter, and background-polling checks passed across targeted local runs. A later full run was pointed at the already-running local QA portal, not Playwright's isolated test server; its QA login response differed from the owner test fixture, and later browser requests returned `ERR_CONNECTION_REFUSED`. Seventeen of 32 tests failed, so this is **not** a valid full-suite result and the server failure cause is unverified. Local web lint, `npx tsc --noEmit`, and `git diff --check` passed after the source changes.
+
+CI now builds the standalone web artifact before E2E, runs Playwright against that artifact with QA mode disabled, and uses `actions/setup-node@v5` to avoid the runner's Node 20 action warning. These changes are awaiting a new CI run. No CI result for them is claimed yet.
+
+Read-only live probes on 2026-12-20 still return `/demo` **404**, anonymous `/location` **200**, and anonymous `/api/v1/devices` **401**. The public deployment therefore still lacks the demo and does not apply the source `/location` login guard. The tested HTML responses include the expected security headers. No production files, database, migration, account, or service were changed.
+
+The CI run referenced here tests pre-follow-up `dev` commit `50b65c9`; the test/workflow fixes are queued on `dev`. `main` remains at `bd9f177` until a new full web E2E/build CI run passes. Production remains **NO-GO** pending passing full regression, production database/privilege and migration verification, verified backup/restore and rollback, production OTP/push setup, physical-device acceptance, and the other controls in [FINAL_AUDIT.md](docs/recovery-intelligence/FINAL_AUDIT.md). No deployment was performed.
+
 ## Production release gate recheck - 2026-12-20
 
 Read-only `curl.exe` probes against the public HTTPS origin returned `/demo` **404**, `/location` **200** without authentication, and `/api/v1/devices` **401**. The tested HTML responses included CSP, HSTS, Permissions-Policy, Referrer-Policy, X-Content-Type-Options, and X-Frame-Options. This confirms that the public deployment does not match the current checkout’s demo route and `/location` authentication guard; it is not safe to call the requested release live. No production files, database, migration, or service were changed.

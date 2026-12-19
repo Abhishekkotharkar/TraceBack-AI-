@@ -367,14 +367,26 @@ test("background polling refreshes device status without replacing the selected 
   await page.addInitScript(() => {
     const scope = window as unknown as {
       setInterval: (handler: unknown, timeout?: number, ...args: unknown[]) => number;
+      clearInterval: (id: number) => void;
       __tracebackPoll?: () => void;
+      __tracebackPolls?: Map<number, () => void>;
     };
     const original = scope.setInterval.bind(window);
+    const originalClear = scope.clearInterval.bind(window);
+    scope.__tracebackPolls = new Map();
     scope.setInterval = (handler, timeout, ...args) => {
       if (timeout === 30_000 && typeof handler === "function") {
-        scope.__tracebackPoll = handler as () => void;
+        const callback = handler as () => void;
+        const id = original(handler, timeout, ...args);
+        scope.__tracebackPolls?.set(id, callback);
+        scope.__tracebackPoll = callback;
+        return id;
       }
       return original(handler, timeout, ...args);
+    };
+    scope.clearInterval = (id) => {
+      scope.__tracebackPolls?.delete(id);
+      originalClear(id);
     };
   });
   await page.route("**/api/devices", (route) => route.fulfill({ json: [ownerDevice] }));
@@ -389,7 +401,15 @@ test("background polling refreshes device status without replacing the selected 
   await page.getByRole("button", { name: /22 m/ }).click();
   await expect(page.getByText(/Fix 2 of 2/)).toBeVisible();
 
-  await page.evaluate(() => (window as unknown as { __tracebackPoll?: () => void }).__tracebackPoll?.());
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __tracebackPolls?: Map<number, () => void> }).__tracebackPolls?.size ?? 0)).toBeGreaterThan(0);
+  await page.evaluate(() => {
+    const scope = window as unknown as { __tracebackPolls?: Map<number, () => void> };
+    if (!navigator.onLine || document.visibilityState !== "visible") throw new Error("The visible online polling precondition is not met.");
+    // Both the selected location report and remote command status use 30s
+    // intervals on this page. Trigger active callbacks only; a callback from
+    // a cleaned-up React effect must not stand in for the current poll.
+    for (const poll of scope.__tracebackPolls?.values() ?? []) poll();
+  });
   await expect.poll(() => locationReads).toBe(2);
   await expect(page.getByText(/Fix 2 of 2/)).toBeVisible();
   await expect(page.getByLabel("Playback position")).toHaveAttribute("max", "1");
