@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-20 - CI follow-up for dev release
+
+- Pushed `d4d64b5` to `dev`; GitHub CI passed backend tests, failed web E2E, and failed Android SDK setup before Android unit/lint tasks ran. The web build was skipped after E2E failed. See [CI run 50526269205](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50526269205).
+- Updated GitHub Actions checkout, Java, and Android SDK setup actions to Node 24-compatible releases after the Android SDK setup step failed under the runner's Node 24 migration. This is a CI compatibility remediation; the exact action error details are not exposed by the unauthenticated run page.
+- `main` remains unchanged pending a passing web and Android CI run. Production remains NO-GO.
+
 ## 2026-12-20 - Recheck production release gate (read-only)
 
 - Public anonymous probes: `/demo` returned 404, `/location` returned 200, and `/api/v1/devices` returned 401. HTML responses included the expected browser security headers.
