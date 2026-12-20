@@ -1,5 +1,13 @@
 # Project status
 
+## Verified dev run and branch sync - 2026-12-20
+
+This entry supersedes the earlier pending-CI notes below. GitHub Actions run [50617544513](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50617544513) on `04cdbdf9a4ee0b9337e9cb73b83fcf40d178eba7` completed successfully: web build, production smoke and Playwright E2E passed; backend integration passed; Android `testQaUnitTest lintQa assembleQa` passed. `04cdbdf` was pushed to `dev` and fast-forwarded to `main`. The repository has no deployment workflow; this did not deploy or modify the public site.
+
+The local Next portal is running at `http://127.0.0.1:3001`: `/login` and `/demo` returned 200, and anonymous `/location` returned 307 to login. Full local owner/device integration remains unavailable: Docker Compose was unavailable from this shell, Redis and QA API port 8102 were closed, and `adb` was not on PATH. Local PostgreSQL port 5432 was open but left untouched. No handset interaction or location collection occurred.
+
+Read-only public checks still return `/demo` 404, anonymous `/location` 200 and anonymous `/api/v1/devices` 401. The public deployment remains behind this source. Production is **NO-GO**; no staging/production deployment, migration, or live data change occurred.
+
 ## CSP nonce rendering follow-up - 2026-12-20
 
 The current dev checkout fixes a client-script rendering issue found while investigating browser failures: static `/demo` HTML had script tags without the request-scoped nonce required by the strict-dynamic CSP, so Chromium blocked the demo runtime. The root web layout now renders per request, and TB-054 records that client-script pages must carry the CSP nonce. Focused local Playwright checks passed for the synthetic demo (1/1) and account registration/sign-in UI flow (1/1); `http://127.0.0.1:3001/login` returned 200. This does not verify a real account or device sync.

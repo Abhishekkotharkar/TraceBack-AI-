@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-20 - Verify release candidate and synchronize branches
+
+- GitHub Actions run [50617544513](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50617544513) passed all CI jobs on `04cdbdf`: backend integration, web build/production smoke/Playwright E2E, and Android QA unit tests/lint/assembly.
+- Fast-forwarded `main` to the green `dev` commit. The only repository workflow is CI; no deployment workflow ran and the public deployment was not changed.
+- Confirmed the local portal serves `/login` and `/demo` with 200 and redirects anonymous `/location` to `/login` with 307. The isolated phone QA stack remains unavailable because Docker Compose is unavailable, Redis and port 8102 are closed, and `adb` is missing from this shell. No phone location was collected.
+- Public read-only probes still show `/demo` 404, anonymous `/location` 200, and anonymous devices API 401. Production remains **NO-GO**; the source/deployment mismatch and release controls are unresolved.
+
 ## 2026-12-20 - CSP nonce and isolated browser verification
 
 - Render the web root layout per request so script-bearing routes, including `/demo`, receive the nonce emitted by the strict-dynamic CSP. Add the acceptance rule to TB-054.

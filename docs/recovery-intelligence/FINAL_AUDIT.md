@@ -8,6 +8,14 @@
 
 This is a repository audit and limited public HTTP smoke check, not an independent penetration test, privacy certification, legal opinion, or full runtime verification. It covers the current working tree, including uncommitted work from earlier RIE phases. The read-only web probes did not authenticate or request customer data. The phase-specific evidence is listed in the root [status](../../STATUS.md) and [changelog](../../CHANGELOG.md).
 
+## Current release gate recheck - 2026-12-20
+
+This addendum supersedes the earlier pending-CI statements below for the current source revision. GitHub Actions run [50617544513](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50617544513) on `04cdbdf9a4ee0b9337e9cb73b83fcf40d178eba7` passed all backend, web and Android jobs, including web Playwright E2E, the standalone production smoke check, backend integration, and Android QA unit/lint/assembly. The green commit was pushed to `dev` and fast-forwarded to `main`; the repository has no deploy workflow, and no live deployment occurred.
+
+The local Next portal returns 200 for `/login` and `/demo`, and anonymous `/location` redirects with 307. Full phone-to-web acceptance remains **NOT RUN**: Docker Compose was unavailable, Redis and the loopback QA API on port 8102 were closed, and `adb` was unavailable in this shell. The local PostgreSQL listener was not used. No handset data or location was read or uploaded.
+
+Read-only public probes still return `/demo` 404 and anonymous `/location` 200, confirming the live site does not match this source. Production remains **NO-GO**. Migration/privilege and backup-restore evidence, provider configuration, physical-device recovery acceptance, deployment provenance and other mandatory controls remain unverified. No staging or production service, database, migration, or customer data was changed.
+
 ## Release gate recheck - 2026-12-20
 
 ### CSP nonce rendering follow-up
