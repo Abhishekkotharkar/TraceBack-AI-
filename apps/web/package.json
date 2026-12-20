@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "lint": "eslint .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:production-smoke": "node scripts/standalone-smoke.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

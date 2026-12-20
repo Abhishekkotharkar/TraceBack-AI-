@@ -31,9 +31,8 @@ jobs:
         env:
           TRACEBACK_WEB_ORIGIN: https://traceback.invalid
           TRACEBACK_API_URL: https://api.traceback.invalid
+      - run: npm run test:production-smoke
       - run: npm run test:e2e
-        env:
-          PLAYWRIGHT_USE_PRODUCTION_SERVER: "1"
       - name: Summarize browser test failures
         if: always()
         run: python scripts/summarize_e2e.py

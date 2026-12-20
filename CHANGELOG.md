@@ -1,11 +1,18 @@
 # Changelog
 
+## 2026-12-20 - CSP nonce and isolated browser verification
+
+- Render the web root layout per request so script-bearing routes, including `/demo`, receive the nonce emitted by the strict-dynamic CSP. Add the acceptance rule to TB-054.
+- Run E2E in its own QA-disabled Next dev server. Add a standalone production smoke command for nonce-bearing demo scripts, protected redirects, anonymous API denial, QA route absence, and CSP/HSTS headers.
+- Local focused Playwright checks passed for demo isolation (1/1) and the registration/sign-in UI flow (1/1); local login returned HTTP 200. The full current-source build stalled during trace collection and was interrupted under workstation memory pressure; the smoke command and full E2E suite have not been verified against the latest build.
+- Android QA tests, lint and assembly passed locally. The full backend suite was not run in this follow-up. Live staging remains unchanged and mismatched (`/demo` 404; anonymous `/location` 200); no deployment or production data change occurred. Production remains **NO-GO**.
+
 ## 2026-12-20 - Stabilize web release verification
 
 - Fix the background-poll E2E harness to call active interval callbacks only; the page has independent location and command-status polling timers, and React may replace them during the test. The focused polling test passed after this correction.
-- Run web E2E on CI's built standalone artifact, with build preceding E2E and QA mode disabled. Upgrade `actions/setup-node` to v5 for the runner's Node 24 runtime.
+- Keep the standalone production build and smoke check before browser tests, and run E2E against a separate QA-disabled Next dev server because the production origin guard requires a trusted HTTPS proxy. Upgrade `actions/setup-node` to v5 for the runner's Node 24 runtime.
 - Local web lint and TypeScript passed. Focused map, security-header, date-filter and polling checks passed. A full run against the already-running local QA portal had a QA/owner login-fixture mismatch and later `ERR_CONNECTION_REFUSED` navigation failures (17/32 failed); the cause is unverified and it is not counted as a product-suite pass.
-- CI run [50530087477](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50530087477) on `c34faa3` passed the standalone web build, backend tests, and Android QA tasks, but E2E failed. Run [50531027611](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50531027611) also passed those jobs; its E2E failure summary ran but is hidden from the public run view. Add sanitized check annotations for failure names/assertions before another run. No deployment occurred. Live still returns `/demo` 404 and anonymous `/location` 200; production remains **NO-GO**.
+- CI run [50530087477](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50530087477) on `c34faa3` passed the standalone web build, backend tests, and Android QA tasks, but E2E failed. Run [50531027611](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50531027611) also passed those jobs. Sanitized failure annotations were added in the follow-up; run [50531912672](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50531912672) still failed web E2E. Authenticated job logs are unavailable from this workstation. No deployment occurred. Live still returns `/demo` 404 and anonymous `/location` 200; production remains **NO-GO**.
 
 ## 2026-12-20 - CI follow-up for dev release
 

@@ -1,5 +1,13 @@
 # Project status
 
+## CSP nonce rendering follow-up - 2026-12-20
+
+The current dev checkout fixes a client-script rendering issue found while investigating browser failures: static `/demo` HTML had script tags without the request-scoped nonce required by the strict-dynamic CSP, so Chromium blocked the demo runtime. The root web layout now renders per request, and TB-054 records that client-script pages must carry the CSP nonce. Focused local Playwright checks passed for the synthetic demo (1/1) and account registration/sign-in UI flow (1/1); `http://127.0.0.1:3001/login` returned 200. This does not verify a real account or device sync.
+
+The CI E2E setup now uses a separate QA-disabled Next dev server, with the production standalone artifact checked by a separate smoke script for nonce-bearing scripts, protected-route redirects, anonymous API denial, QA-route absence, and response headers. A complete current-source production build did not finish on this workstation: compile, type-check, and page-generation stages completed, but trace collection stalled under local memory pressure and was interrupted. The current standalone smoke check and full browser suite therefore remain unverified locally. Earlier CI run [50531912672](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50531912672) passed backend integration but failed the Android command and web E2E; authenticated step logs are unavailable here. Local Android QA unit tests, lint and assembly passed with `apps/android/gradlew.bat testQaUnitTest lintQa assembleQa` (BUILD SUCCESSFUL, 4m17s).
+
+The local web portal remains available at `http://127.0.0.1:3001`. Local QA API port 8102 is not running, so authenticated owner/device integration is not available. Read-only live checks still show `/demo` 404 and anonymous `/location` 200; no staging or production files, data, or services were changed. `main` remains at `bd9f177`; production is **NO-GO**. Do not advance `main` or deploy until a full green CI run and all mandatory release controls in [FINAL_AUDIT.md](docs/recovery-intelligence/FINAL_AUDIT.md) are verified.
+
 ## CI and live release gate update - 2026-12-20
 
 GitHub Actions run [50527580772](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50527580772) on `dev` `50b65c9` passed backend integration and Android QA unit/lint/assembly. Web audit, ESLint, and TypeScript passed, but Playwright E2E failed, so build and SBOM were skipped. Follow-up commit `c34faa3` moved E2E after a successful standalone build; run [50530087477](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50530087477) confirmed that the build passed, but E2E still failed. The same run passed backend and Android QA tasks. No green full-web candidate exists yet.
@@ -10,7 +18,7 @@ The public Actions summary requires sign-in to read step logs, so the exact E2E 
 
 Read-only live probes on 2026-12-20 still return `/demo` **404**, anonymous `/location` **200**, and anonymous `/api/v1/devices` **401**. The public deployment therefore still lacks the demo and does not apply the source `/location` login guard. The tested HTML responses include the expected security headers. No production files, database, migration, account, or service were changed.
 
-`dev` has the E2E polling-harness fix and standalone-build workflow from `c34faa3`; the failure-summary follow-up is now being prepared. `main` remains at `bd9f177` until a new full web E2E/build CI run passes. Production remains **NO-GO** pending passing full regression, production database/privilege and migration verification, verified backup/restore and rollback, production OTP/push setup, physical-device acceptance, and the other controls in [FINAL_AUDIT.md](docs/recovery-intelligence/FINAL_AUDIT.md). No deployment was performed.
+`dev` has the E2E polling-harness fix from `c34faa3`, followed by the workflow and CSP nonce changes described above. Run [50531912672](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50531912672) still failed web E2E; the current worktree's updated workflow has not yet run in CI. `main` remains at `bd9f177` until a full green CI run passes. Production remains **NO-GO** pending full regression, production database/privilege and migration verification, verified backup/restore and rollback, production OTP/push setup, physical-device acceptance, and the other controls in [FINAL_AUDIT.md](docs/recovery-intelligence/FINAL_AUDIT.md). No deployment was performed.
 
 ## Production release gate recheck - 2026-12-20
 
