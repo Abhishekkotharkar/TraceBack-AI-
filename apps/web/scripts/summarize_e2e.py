@@ -33,7 +33,7 @@ else:
                             continue
                         errors = result.get("errors", [])
                         if errors and errors[0].get("message"):
-                            message = errors[0]["message"].splitlines()[0][:300]
+                            message = " | ".join(part.strip() for part in errors[0]["message"].splitlines() if part.strip())[:700]
                             break
                     if message != "No failure message was included in the JSON report.":
                         break

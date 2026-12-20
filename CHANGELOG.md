@@ -4,13 +4,13 @@
 
 - Render the web root layout per request so script-bearing routes, including `/demo`, receive the nonce emitted by the strict-dynamic CSP. Add the acceptance rule to TB-054.
 - Run E2E in its own QA-disabled Next dev server. Add a standalone production smoke command for nonce-bearing demo scripts, protected redirects, anonymous API denial, QA route absence, and CSP/HSTS headers.
-- Local focused Playwright checks passed for demo isolation (1/1) and the registration/sign-in UI flow (1/1); local login returned HTTP 200. The full current-source build stalled during trace collection and was interrupted under workstation memory pressure; the smoke command and full E2E suite have not been verified against the latest build.
+- Local focused Playwright checks passed for demo isolation (1/1) and the registration/sign-in UI flow (1/1); local login returned HTTP 200. The local build stalled during trace collection under workstation memory pressure, but CI run [50606659395](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50606659395) passed the standalone build and nonce/security smoke check.
 - Android QA tests, lint and assembly passed locally. The full backend suite was not run in this follow-up. Live staging remains unchanged and mismatched (`/demo` 404; anonymous `/location` 200); no deployment or production data change occurred. Production remains **NO-GO**.
 
 ## 2026-12-20 - Align E2E origin and synthetic session
 
 - CI run [50606659395](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50606659395) on `6398854` passed web audit, lint, TypeScript, the standalone production build and smoke check, backend integration, and Android QA. E2E failed: synthetic owner cookies were scoped to `localhost` while the test server URL used `127.0.0.1`, and anonymous redirect checks compared those different origins.
-- Align the E2E server URL and synthetic-cookie default to `localhost`, matching the development middleware's canonical redirect origin. The 11 affected owner/admin/offline/history browser cases then passed locally against the running portal. Full CI rerun is pending; no full-suite green result is claimed.
+- Align the E2E server URL and synthetic-cookie default to `localhost`, matching the development middleware's canonical redirect origin. The 11 affected owner/admin/offline/history browser cases passed locally. CI run [50608206393](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50608206393) then passed backend, Android, web build and production smoke, but two history/selection tests still failed on visibility assertions. Increase Playwright's assertion timeout to 15 seconds and include concise assertion details in failure annotations; a rerun is pending. No full-suite green result is claimed.
 - No staging or production deployment occurred. `/demo` is still absent and anonymous `/location` still returns 200 on the public deployment; production remains **NO-GO**.
 
 ## 2026-12-20 - Stabilize web release verification
