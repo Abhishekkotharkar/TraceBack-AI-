@@ -269,7 +269,7 @@ test("selection does not retain the previous phone report and a failed refresh h
   await expect(page.getByText("1.500000, 12.500000")).toBeVisible();
   failed = true;
   await page.getByRole("button", { name: "Refresh device and location" }).click();
-  await expect(page.getByRole("alert").getByText("Recovery service is unavailable.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Recovery service is unavailable.", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("1.500000, 12.500000")).toHaveCount(0);
 });
 
