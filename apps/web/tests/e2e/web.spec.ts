@@ -269,7 +269,7 @@ test("selection does not retain the previous phone report and a failed refresh h
   await expect(page.getByText("1.500000, 12.500000")).toBeVisible();
   failed = true;
   await page.getByRole("button", { name: "Refresh device and location" }).click();
-  await expect(page.getByText(/Recovery service is unavailable/)).toBeVisible();
+  await expect(page.getByRole("alert").getByText("Recovery service is unavailable.", { exact: true })).toBeVisible();
   await expect(page.getByText("1.500000, 12.500000")).toHaveCount(0);
 });
 
@@ -318,9 +318,12 @@ test("history filters, retention and deletion use owner-authorized recovery APIs
   await expect(page.getByRole("application", { name: /18\.52000, 73\.82000/ })).toBeVisible();
   await page.getByRole("button", { name: "5x" }).click();
   await expect(page.getByRole("button", { name: "5x" })).toHaveAttribute("aria-pressed", "true");
+  // Keep the two-fix playback window long enough to observe the pause state;
+  // speed button selection is covered above.
+  await page.getByRole("button", { name: "1x" }).click();
   await page.getByRole("button", { name: "Play recorded fixes" }).click();
   await expect(page.getByRole("button", { name: "Pause playback" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Play recorded fixes" })).toBeVisible({ timeout: 3_000 });
+  await expect(page.getByRole("button", { name: "Play recorded fixes" })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByLabel("Playback position")).toHaveValue("1");
   await page.getByLabel("From", { exact: true }).fill("2026-12-08T08:00");
   await page.getByLabel("To", { exact: true }).fill("2026-12-08T11:00");
