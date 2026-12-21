@@ -11,5 +11,5 @@ export default async function LocationPage() {
   const jar = await cookies();
   const localView = localQaPortalEnabled() && jar.get(QA_VIEW_COOKIE)?.value === "1";
   if (!jar.has("traceback_access") && !localView) redirect("/login");
-  return <OwnerRecoveryViewer allowQa={localView} />;
+  return <OwnerRecoveryViewer allowQa={localView} baselineApi={!localView && process.env.TRACEBACK_WEB_BASELINE_API === "1"} />;
 }

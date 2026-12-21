@@ -41,7 +41,7 @@ async function responseData(response: Response) {
   return data;
 }
 
-export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = false }: { allowQa?: boolean; historyOnly?: boolean }) {
+export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = false, baselineApi = false }: { allowQa?: boolean; historyOnly?: boolean; baselineApi?: boolean }) {
   const [signedIn, setSignedIn] = useState(false);
   const [mode, setMode] = useState<SessionMode>("owner");
   const [devices, setDevices] = useState<Device[]>([]);
@@ -274,7 +274,7 @@ export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = fal
   useEffect(() => {
     if (!signedIn || !selectedId) { setRealtimeStatus("polling"); return; }
     const configuredUrl = process.env.NEXT_PUBLIC_TRACEBACK_WS_URL?.trim();
-    const canUseSocket = mode === "owner" && !!configuredUrl;
+    const canUseSocket = !baselineApi && mode === "owner" && !!configuredUrl;
     let stopped = false;
     let socket: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -338,7 +338,7 @@ export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = fal
       window.removeEventListener("online", onOnline); window.removeEventListener("offline", onOffline);
       socket?.close(1000, "Device selection changed");
     };
-  }, [signedIn, selectedId, mode, refresh]);
+  }, [signedIn, selectedId, mode, refresh, baselineApi]);
 
   async function signOut() {
     ++generation.current; inflight.current?.abort(); setReport(null); setHistoryItems([]); setHistoryCursor(null); setBusy(true);
@@ -397,7 +397,8 @@ export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = fal
 
   function historyControls() {
     return <>
-      <div className={styles.historyQuickFilters} role="group" aria-label="Quick date filters">
+      {baselineApi && <p className={styles.muted} role="status">This server provides its most recent saved fixes only. Date filters, retention changes, deletion, and older-page loading are unavailable on this API release.</p>}
+      {!baselineApi && <><div className={styles.historyQuickFilters} role="group" aria-label="Quick date filters">
         <button type="button" onClick={() => applyQuickRange("today")} disabled={historyBusy || busy}>Today</button>
         <button type="button" onClick={() => applyQuickRange("24h")} disabled={historyBusy || busy}>24 hours</button>
         <button type="button" onClick={() => applyQuickRange(3)} disabled={historyBusy || busy || retentionDays < 3}>3 days</button>
@@ -412,13 +413,13 @@ export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = fal
       <div className={styles.historySettings}>
         <label>Keep location history<select value={retentionDays} onChange={(event) => void updateRetention(Number(event.target.value))} disabled={historyBusy || busy}>{[1, 3, 7].filter((days) => days <= maxRetentionDays).map((days) => <option value={days} key={days}>{days} {days === 1 ? "day" : "days"}</option>)}</select></label>
         <button className={styles.dangerButton} onClick={() => void deleteHistory()} disabled={historyBusy || busy}>Delete this device’s history</button>
-      </div>
+      </div></>}
       {historyError && !(historyOnly && error) && historyError !== error && <div role="alert" className={styles.error}>{historyError}</div>}
       {(historyBusy || busy) && orderedHistory.length === 0 && <div className={styles.empty} role="status"><strong>Loading location history…</strong><span>Fetching only server-saved reports for this selected device.</span></div>}
       {!historyBusy && !busy && orderedHistory.length === 0 ? <div className={styles.empty}><strong>{historyDeleted ? "History deleted" : "No saved fixes in this range"}</strong><span>{historyDeleted ? "Saved server history was deleted. New reports can appear after the owner enables location consent." : "Only locations received by the server appear here. A phone-only preview is not part of account history."}</span></div> : orderedHistory.length > 0 && <>
         <div className={styles.selectedFix} aria-live="polite">
           <div><span className={styles.panelEyebrow}>SELECTED SERVER FIX</span><strong>{readableTime(selectedHistoryPoint?.observed_at)}</strong><span>Accuracy ±{Math.round(selectedHistoryPoint?.accuracy_m ?? 0)} m · Fix {playbackIndex + 1} of {orderedHistory.length}</span><small>Received by server {readableTime(selectedHistoryPoint?.received_at)}</small></div>
-          {historyOnly && mode === "owner" && selectedHistoryPoint?.id && <div className={styles.historyAddress}>
+          {historyOnly && mode === "owner" && !baselineApi && selectedHistoryPoint?.id && <div className={styles.historyAddress}>
             {addressResult?.key === addressKey ? <><strong>{addressResult.value}</strong><small>{addressResult.attribution} · {new URL(addressResult.provider).hostname}</small></> : <button type="button" className={styles.secondaryButton} onClick={() => void getAddress()} disabled={addressBusy}>{addressBusy ? "Looking up address…" : "Look up this fix’s address"}</button>}
             <small>Address lookup sends this selected saved point to the configured provider. The returned feature may be approximate.</small>
             {addressError && <span role="status" className={styles.addressError}>{addressError}</span>}
@@ -446,13 +447,13 @@ export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = fal
             <span className={styles.accuracyBadge}>±{Math.round(point.accuracy_m)} m</span>
           </button>)}
         </div>
-        {historyCursor && <button className={styles.secondaryButton} onClick={() => void loadHistory(true)} disabled={historyBusy}>{historyBusy ? `Loading page ${historyPagesLoaded + 1}…` : `Load older fixes (${historyCount}+ loaded)`}</button>}
+        {!baselineApi && historyCursor && <button className={styles.secondaryButton} onClick={() => void loadHistory(true)} disabled={historyBusy}>{historyBusy ? `Loading page ${historyPagesLoaded + 1}…` : `Load older fixes (${historyCount}+ loaded)`}</button>}
       </>}
     </>;
   }
 
   const historyCount = orderedHistory.length.toLocaleString();
-  const historyCountLabel = historyCursor ? `At least ${historyCount} recorded locations` : `${historyCount} recorded ${orderedHistory.length === 1 ? "location" : "locations"}`;
+  const historyCountLabel = baselineApi ? `${historyCount} recent recorded ${orderedHistory.length === 1 ? "location" : "locations"}` : historyCursor ? `At least ${historyCount} recorded locations` : `${historyCount} recorded ${orderedHistory.length === 1 ? "location" : "locations"}`;
 
   const historyPanel = devices.length > 0 && selectedId ? <section id="location-history" className={historyOnly ? styles.historyPage : styles.historyWorkspace} aria-labelledby="history-title">
     <div className={styles.historyHeading}>
@@ -468,14 +469,14 @@ export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = fal
         {selectedMapPoint && !error && !busy ? <OwnerRecoveryMap key={`history-map-${selectedId}`} point={selectedMapPoint} history={orderedHistory} fullscreen /> : <div className={styles.historyMapEmpty}><strong>{busy ? "Loading recorded locations" : error ? "History map unavailable" : "No recorded locations"}</strong><span>{busy ? "The map will show only authorized server reports." : error || "A map point appears after a consented location report reaches the server."}</span></div>}
       </div>
       <div className={styles.historyCard}>
-        <div className={styles.historyStats}><strong>{historyCountLabel}</strong><span>{historyBusy ? `Loading history · ${historyPagesLoaded} page${historyPagesLoaded === 1 ? "" : "s"} read` : `Retention: ${retentionDays} day${retentionDays === 1 ? "" : "s"}`}</span></div>
+        <div className={styles.historyStats}><strong>{historyCountLabel}</strong><span>{baselineApi ? "Most recent server reports" : historyBusy ? `Loading history · ${historyPagesLoaded} page${historyPagesLoaded === 1 ? "" : "s"} read` : `Retention: ${retentionDays} day${retentionDays === 1 ? "" : "s"}`}</span></div>
         {historyControls()}
       </div>
     </div> : <div className={styles.historyCard}>
-      <div className={styles.historyStats}><strong>{historyCountLabel}</strong><span>{historyBusy ? `Loading history · ${historyPagesLoaded} page${historyPagesLoaded === 1 ? "" : "s"} read` : `Retention: ${retentionDays} day${retentionDays === 1 ? "" : "s"}`}</span></div>
+      <div className={styles.historyStats}><strong>{historyCountLabel}</strong><span>{baselineApi ? "Most recent server reports" : historyBusy ? `Loading history · ${historyPagesLoaded} page${historyPagesLoaded === 1 ? "" : "s"} read` : `Retention: ${retentionDays} day${retentionDays === 1 ? "" : "s"}`}</span></div>
       {historyControls()}
     </div>}
-    {historyOnly && mode === "owner" && <OwnerRecoveryCommands key={`history-commands-${selectedId}`} deviceId={selectedId} platform={selectedPlatform} />}
+    {historyOnly && mode === "owner" && !baselineApi && <OwnerRecoveryCommands key={`history-commands-${selectedId}`} deviceId={selectedId} platform={selectedPlatform} />}
   </section> : null;
   const historyAccess = !signedIn ? <section className={styles.historyPage}><div className={styles.historyHeading}><div><span className={styles.panelEyebrow}>OWNER-AUTHORIZED RECOVERY</span><h1>Location history</h1><p>Sign in with the account that owns the registered device. Only server-saved reports are shown.</p></div></div><section className={styles.card}>{busy ? <div className={styles.empty} role="status">Checking your session…</div> : <><h2>Sign in to continue</h2><p className={styles.muted}>{error || "Sign in as the owner to view location history."}</p><div className={styles.actions}><Link className={styles.primaryLink} href="/login">Sign in</Link></div></>}</section></section> : historyPanel || <section className={styles.historyPage}><div className={styles.historyHeading}><div><span className={styles.panelEyebrow}>LOCATION &amp; EVIDENCE</span><h1>Location history</h1><p>History appears after a phone is registered to this account and sends consented reports.</p></div></div><div className={styles.empty}><strong>{busy ? "Loading registered devices…" : error ? "History unavailable" : "No registered devices"}</strong><span>{busy ? "Checking owner-authorized devices." : error || "Register a phone in the Android app to review server-saved reports."}</span></div></section>;
 
@@ -530,19 +531,19 @@ export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = fal
                 <div><span>Battery at report</span><strong>{telemetry?.battery_percent == null ? "Not reported" : <>{telemetry.battery_percent}%{telemetry.fresh ? "" : " · older report"}</>}{telemetry?.charging == null ? "" : telemetry.charging ? " · ⚡ Charging" : " · Not charging"}</strong></div>
                 <div><span>Network at report</span><strong>{!telemetry || telemetry.network_type === "unknown" ? "Not reported" : telemetry.network_type === "offline" ? "Phone reported offline" : telemetry.network_type}</strong></div>
               </div>
-              <div className={styles.addressCard}>
+              {!baselineApi && <div className={styles.addressCard}>
                 <div><strong>Nearby address</strong><span>Optional lookup for the selected saved point.</span></div>
                 {addressResult?.key === addressKey ? <><p>{addressResult.value}</p><small>{addressResult.attribution} · {new URL(addressResult.provider).hostname}</small></> : mode === "qa" ? <span className={styles.addressError}>Address lookup is disabled for isolated QA data.</span> : <button type="button" className={styles.secondaryButton} onClick={() => void getAddress()} disabled={addressBusy || !addressPoint?.id}>{addressBusy ? "Looking up…" : "Show nearby address"}</button>}
                 {addressError && <span role="status" className={styles.addressError}>{addressError}</span>}
                 {mode !== "qa" && <small>Only when you choose lookup, TraceBack resolves this selected saved point through its configured geocoder. Coordinates are sent to that provider; results describe the nearest mapped feature and can be approximate.</small>}
-              </div>
+              </div>}
               {addressPoint && <div className={styles.quickActions}>
                 <a className={styles.secondaryButton} href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${addressPoint.latitude},${addressPoint.longitude}`)}`} target="_blank" rel="noreferrer">Get directions</a>
                 <small>Opens Google Maps and shares this selected saved point with Google.</small>
               </div>}
               <p className={styles.muted}>This is the phone’s last authorized report, not proof it is online now. The map pin marks the observation; its circle shows reported accuracy.</p>
             </>}
-            {mode === "owner" && selectedId && <OwnerRecoveryCommands key={`commands-${selectedId}`} deviceId={selectedId} platform={selectedPlatform} />}
+            {mode === "owner" && selectedId && (baselineApi ? <p className={styles.muted} role="status">Remote controls, address lookup, and advanced recovery tools are unavailable on this server release.</p> : <OwnerRecoveryCommands key={`commands-${selectedId}`} deviceId={selectedId} platform={selectedPlatform} />)}
           </>}
         </aside>
         <div className={styles.mapPanel}>
@@ -553,7 +554,7 @@ export default function OwnerRecoveryViewer({ allowQa = false, historyOnly = fal
           </div>}
         </div>
       </section>
-      {devices.length > 0 && selectedId && <section className={styles.belowPanels}>
+      {!baselineApi && devices.length > 0 && selectedId && <section className={styles.belowPanels}>
         {mode === "owner" && <OwnerRecoveryAssistant key={`assistant-${selectedId}`} deviceId={selectedId} />}
         {mode === "owner" && <SafeZoneManager key={`zones-${selectedId}`} deviceId={selectedId} lastLocation={latest ? { latitude: latest.latitude, longitude: latest.longitude } : null} />}
       </section>}

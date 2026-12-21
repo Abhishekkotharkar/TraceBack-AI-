@@ -33,6 +33,20 @@ jobs:
           TRACEBACK_API_URL: https://api.traceback.invalid
       - run: npm run test:production-smoke
       - run: npm run test:e2e
+      - name: Verify deployed API compatibility view
+        run: npx playwright test baseline.spec.ts
+        env:
+          TRACEBACK_WEB_BASELINE_API: "1"
+      - name: Package verified Linux web release
+        run: |
+          printf '%s\n' "$GITHUB_SHA" > .next/standalone/REVISION
+          tar -C .next/standalone -czf "$GITHUB_WORKSPACE/traceback-web-${GITHUB_SHA}.tar.gz" .
+          sha256sum "$GITHUB_WORKSPACE/traceback-web-${GITHUB_SHA}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-release-${{ github.sha }}
+          path: traceback-web-${{ github.sha }}.tar.gz
+          if-no-files-found: error
       - name: Summarize browser test failures
         if: always()
         run: python scripts/summarize_e2e.py

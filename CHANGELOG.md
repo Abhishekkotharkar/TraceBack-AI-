@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-20 - Prepare staging web update for deployed API
+
+- Confirmed the staging VM runs web release `20261213-1` and a healthy API against PostGIS at migration `0007_unverified_contact_phone`. Its OpenAPI contract lacks newer command, address, safe-zone and advanced-history endpoints; the public site still serves `/demo` as 404 and anonymous `/location` as 200.
+- Added a server-controlled baseline API view for the public staging web release. It keeps saved devices, map and reported fixes available while identifying or hiding unsupported controls. No API or database migration is part of this change.
+- Added a focused synthetic browser check for the baseline view; it passed 1/1. Web TypeScript and lint passed. CI now packages the tested Linux standalone artifact with its commit revision for a web-only release. No artifact activation or public service change has occurred yet.
+
 ## 2026-12-20 - Verify release candidate and synchronize branches
 
 - GitHub Actions run [50617544513](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50617544513) passed all CI jobs on `04cdbdf`: backend integration, web build/production smoke/Playwright E2E, and Android QA unit tests/lint/assembly.

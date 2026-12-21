@@ -22,6 +22,7 @@ export default defineConfig({
       PORT: "3100",
       TRACEBACK_QA_API_URL: "disabled",
       TRACEBACK_API_URL: "http://127.0.0.1:8102/",
+      TRACEBACK_WEB_BASELINE_API: process.env.TRACEBACK_WEB_BASELINE_API || "0",
       TRACEBACK_NEXT_DIST_DIR: ".next-playwright",
       NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} --max-old-space-size=2048`.trim(),
       NEXT_TELEMETRY_DISABLED: "1",

@@ -1,5 +1,11 @@
 # Staging release checklist: `/demo` and `/location`
 
+## Current preflight - 2026-12-20
+
+Authorized read-only SSH access succeeded to the existing Oracle staging VM. The active symlink still targets `/srv/traceback-web/releases/20261213-1`; `20261213-2` remains an incomplete candidate and must not be activated. Web, API, PostgreSQL, Redis and Nginx were active; API readiness returned 200. Staging database revision is `0007_unverified_contact_phone` and PostGIS is installed. The current API contract supports basic owner sign-in, devices and saved locations, but lacks the newer command, address, safe-zone and advanced-history operations. This release is web-only: set `TRACEBACK_WEB_BASELINE_API=1` in the web service environment so unsupported controls are clearly unavailable. Retain the prior web release and an environment backup. No API migration is authorized by this checklist.
+
+Source now builds an immutable Linux standalone artifact in CI after web tests. A focused synthetic baseline-view browser check, TypeScript and lint passed locally. The CI artifact and checksum, remote web environment backup, activation and external smoke checks are pending. Production remains NO-GO; the public hostname is staging only.
+
 Status: **deployment incomplete; staging unreachable from this workstation** (2026-12-13, approximately 22:54 IST). The user authorized deployment, but no release activation occurred. Candidate `20261213-2` contains an incomplete build and must not be activated. The last verified active symlink was `20261213-1`. SSH banner exchange and HTTPS requests now time out; recover through the authorized Oracle console and inspect processes/logs before continuing. Local SSH interruption did not verify remote process termination. Future artifacts must be built outside the 952 MiB website VM, checked, and uploaded with a checksum. This web release does not authorize a database migration.
 
 ## Current difference

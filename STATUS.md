@@ -1,5 +1,11 @@
 # Project status
 
+## Staging website release preparation - 2026-12-20
+
+The user requested an update to the public staging website. Read-only SSH access to the authorized VM succeeded. `/srv/traceback-web/current` points to `20261213-1`; the web, API, PostgreSQL, Redis and Nginx services are active, and the API readiness endpoint returned 200. Staging PostgreSQL is at `0007_unverified_contact_phone` with PostGIS installed. The deployed API OpenAPI document exposes basic sign-in, devices and saved-location GET but not the newer remote-command, address, safe-zone, realtime-ticket, retention, deletion or date-filtered history endpoints. No database or API change is included in this web release.
+
+The web viewer now accepts a server-side `TRACEBACK_WEB_BASELINE_API=1` capability setting. In that mode it retains owner authentication, device selection, saved-location map and playback, and labels the recent-fix limit; it does not offer controls that the staging API cannot serve. A focused synthetic browser test passed (1/1); web TypeScript and lint passed. CI now packages a checked Linux standalone web artifact after its browser suite; that artifact has not yet been produced or deployed. The release will retain the prior web artifact and environment backup. Production remains **NO-GO**.
+
 ## Verified dev run and branch sync - 2026-12-20
 
 This entry supersedes the earlier pending-CI notes below. GitHub Actions run [50617544513](https://github.com/Abhishekkotharkar/TraceBack-AI-/actions/runs/50617544513) on `04cdbdf9a4ee0b9337e9cb73b83fcf40d178eba7` completed successfully: web build, production smoke and Playwright E2E passed; backend integration passed; Android `testQaUnitTest lintQa assembleQa` passed. `04cdbdf` was pushed to `dev` and fast-forwarded to `main`. The repository has no deployment workflow; this did not deploy or modify the public site.
